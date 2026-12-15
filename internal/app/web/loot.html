@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Ground loot - Looted</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body class="loot-page">
+  <header class="topbar">
+    <div>
+      <p class="eyebrow">LOOTED</p>
+      <h1>Ground loot</h1>
+    </div>
+    <a class="text-button" href="/" target="_blank" rel="noopener">Preferences</a>
+  </header>
+  <main>
+    <section class="panel">
+      <div class="loot-controls">
+        <label>
+          <span>Visible to</span>
+          <select id="lootClient"><option value="">All characters</option></select>
+        </label>
+        <label>
+          <span>Find an item</span>
+          <input id="lootSearch" type="search" placeholder="Item name or ID">
+        </label>
+      </div>
+      <p id="lootStatus" class="message" role="status">Connecting to Airgetlam...</p>
+      <p class="muted loot-caveat">Observed visibility, not ownership or confirmed pickup. Items already on the floor when capture starts may be missing. Ground packets do not include private reforge or grade data.</p>
+    </section>
+    <div id="lootClients"></div>
+  </main>
+  <script src="/loot.js"></script>
+</body>
+</html>

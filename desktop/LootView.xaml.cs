@@ -1,0 +1,226 @@
+using Companion;
+using System.IO;
+using System.Net.Http;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
+using System.Windows.Controls;
+
+namespace Looted;
+
+public sealed record ClientChoice(string Id, string Label);
+
+public partial class LootView : UserControl, IDisposable
+{
+    private readonly AirgetlamClient airgetlam;
+    private readonly Func<IReadOnlyList<uint>> ignored;
+    private readonly Func<IReadOnlyList<uint>> highlighted;
+    private readonly Func<uint, bool, bool>? changeRule;
+    private readonly CancellationTokenSource lifetime = new();
+    private IReadOnlyList<ClientLoot> snapshots = [];
+    private static readonly TimeSpan GoneHold = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan GoneFade = TimeSpan.FromMilliseconds(450);
+    private readonly DispatcherTimer goneTimer = new();
+    private IReadOnlyList<GroundRow> lastObserved = [];
+    private readonly Dictionary<string, GroundRow[]> goneRows = new(StringComparer.Ordinal);
+    private bool updating;
+    private bool started;
+    private bool disposed;
+    private GridLength chestAreaHeight = new(2, GridUnitType.Star);
+    public Uri Origin { get; }
+
+    public LootView(AirgetlamClient airgetlam, Uri origin, Func<IReadOnlyList<uint>> ignored,
+        Func<IReadOnlyList<uint>>? highlighted = null, Func<uint, bool, bool>? changeRule = null)
+    {
+        this.airgetlam = airgetlam;
+        this.ignored = ignored;
+        this.highlighted = highlighted ?? (() => []);
+        this.changeRule = changeRule;
+        Origin = origin;
+        InitializeComponent();
+        LootItemIcons.Install(ItemsGrid, Origin, row => row is GroundRow item
+            ? new CompactItem(item.ItemId.ToString(), item.Name, item.Quantity.ToString(), item.Colors, item.Category, item.IsGone) : null);
+        ClientFilter.ItemsSource = new[] { new ClientChoice("", "All characters") };
+        ClientFilter.SelectedIndex = 0;
+        goneTimer.Tick += (_, _) => Render();
+    }
+
+    private async void ViewLoaded(object sender, RoutedEventArgs e)
+    {
+        if (started || lifetime.IsCancellationRequested) return;
+        started = true;
+        try
+        {
+            while (!lifetime.IsCancellationRequested)
+            {
+                try
+                {
+                    snapshots = await airgetlam.LootAsync(Origin, lifetime.Token);
+                    string selected = (ClientFilter.SelectedItem as ClientChoice)?.Id ?? "";
+                    updating = true;
+                    var choices = new[] { new ClientChoice("", "All characters") }
+                        .Concat(snapshots.Select(s => new ClientChoice(s.Client.Id, s.Client.Label))
+                            .InCharacterOrder(choice => choice.Label).ThenBy(choice => choice.Id, StringComparer.Ordinal)).ToArray();
+                    if (ClientFilter.ItemsSource is not IEnumerable<ClientChoice> previous || !previous.SequenceEqual(choices))
+                    {
+                        ClientFilter.ItemsSource = choices;
+                        ClientFilter.SelectedItem = choices.FirstOrDefault(c => c.Id == selected) ?? choices[0];
+                    }
+                    updating = false;
+                    Render(observed: true);
+                }
+                catch (Exception ex) when (ex is HttpRequestException or JsonException or IOException or InvalidDataException ||
+                    ex is OperationCanceledException && !lifetime.IsCancellationRequested)
+                {
+                    snapshots = [];
+                    lastObserved = [];
+                    goneRows.Clear();
+                    Render();
+                    LootStatus.Text = $"Ground loot unavailable: {ex.Message}. Previous items hidden; retrying.";
+                    LootStatus.Foreground = Brushes.LightSalmon;
+                }
+                await Task.Delay(TimeSpan.FromMilliseconds(IsVisible ? 500 : 2000), lifetime.Token);
+            }
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        finally { lifetime.Dispose(); }
+    }
+
+    private void FilterChanged(object sender, RoutedEventArgs e) { if (!updating && ItemsGrid != null) Render(); }
+
+    public void Refresh() => Render();
+
+    private void IgnoreClicked(object sender, RoutedEventArgs e) => ChangeRule(sender, false);
+    private void HighlightClicked(object sender, RoutedEventArgs e) => ChangeRule(sender, true);
+    private void ChangeRule(object sender, bool highlight)
+    {
+        if (sender is Button { DataContext: GroundRow { IsGone: false } row } && changeRule?.Invoke(row.ItemId, highlight) == true) Render();
+    }
+
+    private void Render(bool observed = false)
+    {
+        string selected = (ClientFilter.SelectedItem as ClientChoice)?.Id ?? "";
+        string search = ItemSearch.Text.Trim();
+        var ignoredIds = ignored().ToHashSet();
+        var highlightedIds = highlighted().ToHashSet();
+        List<GroundRow> rows = [];
+        List<ChestRow> chests = [];
+        List<string> warnings = [];
+        foreach (var snapshot in snapshots)
+        {
+
+            string warning = snapshot.Error.Length > 0 ? snapshot.Error : snapshot.State?.UnavailableReason ?? "Snapshot unavailable.";
+            bool selectedClient = selected.Length == 0 || snapshot.Client.Id == selected;
+            if (warning.Length > 0)
+            {
+                if (selectedClient) warnings.Add($"{snapshot.Client.Label}: {warning}");
+                continue;
+            }
+            if (snapshot.State is not { } state) continue;
+            if (selectedClient && state.GroundLootTruncated) warnings.Add($"{snapshot.Client.Label}: item limit reached; list incomplete.");
+            if (selectedClient && state.ShineseekerChests is { Active: true } chest)
+            {
+                if (chest.Unknown > 0) warnings.Add($"{snapshot.Client.Label}: {chest.Unknown} chest state(s) unknown.");
+                if (chest.Unopened > 0)
+                    chests.Add(new(snapshot.Client.Label, chest.Unopened, chest.RarePending,
+                        (chest.Unknown > 0 ? $"{chest.Unknown} chest state(s) unknown. " : "") + chest.Reason));
+            }
+            foreach (var item in state.GroundLoot)
+            {
+
+                string character = !string.IsNullOrEmpty(item.CharacterName) ? item.CharacterName : snapshot.Client.Label;
+                string position = item.PositionKnown ? $"{item.Info.Region}: {item.Info.X}, {item.Info.Y}" : "Unknown";
+                rows.Add(new GroundRow(snapshot.Client.Id, character, item.Info.DisplayName, item.Info.Amount,
+                    item.Info.ItemId, position, item.EntityId, highlightedIds.Contains(item.Info.ItemId),
+                    ignoredIds.Contains(item.Info.ItemId), string.Join(",", item.Info.Colors ?? []), item.Info.Category));
+            }
+        }
+        var now = DateTimeOffset.UtcNow;
+        if (observed)
+        {
+            var present = rows.Select(row => row.EntityId).ToHashSet(StringComparer.Ordinal);
+            var reliable = snapshots.Where(s => s.Error.Length == 0 &&
+                s.State is { UnavailableReason.Length: 0, GroundLootTruncated: false })
+                .Select(s => s.Client.Id).ToHashSet(StringComparer.Ordinal);
+            foreach (var entity in present) goneRows.Remove(entity);
+            foreach (var group in lastObserved.GroupBy(row => row.EntityId, StringComparer.Ordinal))
+                if (ulong.TryParse(group.Key, out var id) && id != 0 && !present.Contains(group.Key) &&
+                    group.All(row => reliable.Contains(row.ClientId)))
+                    goneRows[group.Key] = group.Select(row => row with { GoneAt = now }).ToArray();
+            lastObserved = rows;
+        }
+        foreach (var key in goneRows.Where(pair => pair.Value[0].GoneAt!.Value + GoneHold + GoneFade <= now)
+            .Select(pair => pair.Key).ToArray())
+            goneRows.Remove(key);
+        goneTimer.Stop();
+        if (goneRows.Count > 0)
+        {
+            var next = goneRows.Values.Min(group => group[0].GoneAt!.Value) + GoneHold + GoneFade - now;
+            goneTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(1, next.TotalMilliseconds));
+            goneTimer.Start();
+        }
+
+        bool Matches(GroundRow row) => !ignoredIds.Contains(row.ItemId) &&
+            (selected.Length == 0 || row.ClientId == selected) &&
+            (search.Length == 0 || row.Name.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                row.ItemId.ToString().Contains(search, StringComparison.OrdinalIgnoreCase));
+        var condensed = GroundRow.Condense(rows.Where(Matches));
+        var displayed = condensed.ToList();
+        var removed = GroundRow.Condense(goneRows.Values.SelectMany(group => group).Where(Matches))
+            .ToDictionary(row => row.EntityId, StringComparer.Ordinal);
+        if (ItemsGrid.ItemsSource is IReadOnlyList<GroundRow> oldDisplay)
+            for (int i = 0; i < oldDisplay.Count; i++)
+                if (removed.Remove(oldDisplay[i].EntityId, out var row))
+                    displayed.Insert(Math.Min(i, displayed.Count), row);
+        displayed.AddRange(removed.Values);
+        var orderedChests = chests.InCharacterOrder(row => row.Character).ToArray();
+        if (ChestsList.ItemsSource is not IReadOnlyList<ChestRow> previousChests || !previousChests.SequenceEqual(orderedChests))
+            ChestsList.ItemsSource = orderedChests;
+        if (chests.Count > 0 && ChestPanel.Visibility != Visibility.Visible)
+        {
+            ChestAreaRow.Height = chestAreaHeight;
+            ChestPanel.Visibility = ChestSplitter.Visibility = Visibility.Visible;
+        }
+        else if (chests.Count == 0 && ChestPanel.Visibility == Visibility.Visible)
+        {
+            chestAreaHeight = ChestAreaRow.Height;
+            ChestAreaRow.Height = new GridLength(0);
+            ChestPanel.Visibility = ChestSplitter.Visibility = Visibility.Collapsed;
+        }
+        if (ItemsGrid.ItemsSource is not IReadOnlyList<GroundRow> previous || !previous.SequenceEqual(displayed))
+            ItemsGrid.ItemsSource = displayed;
+        LootStatus.Text = snapshots.Count == 0 ? "No capture clients detected. Start capture in Airgetlam."
+            : $"{condensed.Count} observed items / {snapshots.Count} clients / Updated {DateTime.Now:T}";
+        if (warnings.Count > 0) LootStatus.Text += "\n" + string.Join("\n", warnings);
+        LootStatus.Foreground = warnings.Count > 0 ? Brushes.LightSalmon : Brushes.LightGreen;
+    }
+
+    private void AnimateGroundRow(object sender, DataGridRowEventArgs e)
+    {
+        var row = e.Row;
+        row.BeginAnimation(OpacityProperty, null);
+        row.Opacity = 1;
+        if (row.Item is not GroundRow { GoneAt: { } goneAt }) return;
+        var elapsed = DateTimeOffset.UtcNow - goneAt;
+        var delay = GoneHold - elapsed;
+        var remaining = GoneHold + GoneFade - elapsed;
+        row.Opacity = Math.Clamp(remaining / GoneFade, 0, 1);
+        if (remaining <= TimeSpan.Zero) return;
+        row.BeginAnimation(OpacityProperty, new DoubleAnimation(0, new Duration(delay > TimeSpan.Zero ? GoneFade : remaining))
+        {
+            BeginTime = delay > TimeSpan.Zero ? delay : TimeSpan.Zero
+        });
+    }
+
+    public void Dispose()
+    {
+        if (disposed) return;
+        disposed = true;
+        goneTimer.Stop();
+        lifetime.Cancel();
+        if (!started) lifetime.Dispose();
+    }
+
+}

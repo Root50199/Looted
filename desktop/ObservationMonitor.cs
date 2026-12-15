@@ -1,0 +1,221 @@
+using System.IO;
+using System.Net.Http;
+using System.Text.Json;
+
+namespace Looted;
+
+public sealed class ObservationMonitor(AirgetlamClient api, Uri origin)
+{
+    private readonly CancellationTokenSource lifetime = new();
+    private readonly Dictionary<string, (CancellationTokenSource Stop, Task Task)> feeds = [];
+    private readonly Dictionary<string, string> feedErrors = [];
+    private readonly Dictionary<string, CaptureClient> clients = [];
+    private Task? running;
+    public string OrbUsageStatus { get; private set; } = "Loading remembered characters...";
+    internal Uri Origin => origin;
+    public ItemTracking Items { get; } = new();
+    public IReadOnlyList<ClientLoot> Ground { get; private set; } = [];
+    public string Status { get; private set; } = "Connecting...";
+    public bool HasWarnings => Ground.Count == 0 || feedErrors.Count > 0 || Items.HistoryLimited || Items.InventoryWarnings.Count > 0 ||
+        Ground.Any(s => s.Error.Length > 0 || s.State is null || s.State.UnavailableReason.Length > 0 || s.State.GroundLootTruncated);
+    public event Action? Changed;
+    public void Start() => running ??= RunAsync();
+
+    private async Task RunAsync()
+    {
+        try
+        {
+            while (!lifetime.IsCancellationRequested)
+            {
+                try
+                {
+                    Items.ApplyOrbHistory(await api.OrbHistoryAsync(origin, lifetime.Token));
+                    OrbUsageStatus = "";
+                }
+                catch (Exception ex) when (Expected(ex, lifetime.Token))
+                {
+                    Companion.CompanionErrorTrace.Report("orb-history", ex);
+                    OrbUsageStatus = $"Remembered orb-use history unavailable: {ex.Message} Retrying.";
+                }
+                try
+                {
+                    var observed = await api.LootAsync(origin, lifetime.Token);
+                    Ground = observed.Where(snapshot => HasCharacter(snapshot.Client.CharacterId)).ToArray();
+                    var ids = Ground.Select(s => s.Client.Id).ToHashSet();
+                    foreach (string removed in feeds.Keys.Where(id => !ids.Contains(id)).ToArray())
+                    {
+                        var feed = feeds[removed];
+                        feed.Stop.Cancel();
+                        await feed.Task;
+                        feed.Stop.Dispose();
+                        feeds.Remove(removed);
+                        feedErrors.Remove(removed);
+                        clients.Remove(removed);
+                        Items.ForgetInventoryBaseline(removed);
+                    }
+                    foreach (var snapshot in Ground)
+                    {
+                        if (clients.TryGetValue(snapshot.Client.Id, out var previous) &&
+                            previous.CharacterId != snapshot.Client.CharacterId &&
+                            feeds.TryGetValue(snapshot.Client.Id, out var oldFeed))
+                        {
+                            Items.InvalidateInventory(snapshot.Client.Id, "Character changed; refreshing Airgetlam's inventory baseline.");
+                            oldFeed.Stop.Cancel();
+                            await oldFeed.Task;
+                            oldFeed.Stop.Dispose();
+                            feeds.Remove(snapshot.Client.Id);
+                        }
+                        clients[snapshot.Client.Id] = snapshot.Client;
+                        Items.UpdateClient(snapshot.Client);
+                        Items.ObserveGround(snapshot);
+                        if (!feeds.ContainsKey(snapshot.Client.Id))
+                        {
+                            var stop = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+                            feeds[snapshot.Client.Id] = (stop, WatchAsync(snapshot.Client.Id, stop.Token));
+                        }
+                    }
+                    Status = Ground.Count == 0 ? "No characters currently detected." : $"Tracking {Ground.Count} clients. Updated {DateTime.Now:T}.";
+                    var warnings = Ground.Select(s => s.Error.Length > 0 ? $"{s.Client.Label}: {s.Error}"
+                        : s.State?.UnavailableReason is { Length: > 0 } reason ? $"{s.Client.Label}: {reason}" : "")
+                        .Where(s => s.Length > 0);
+                    if (warnings.Any()) Status += "\n" + string.Join("\n", warnings);
+                }
+                catch (Exception ex) when (Expected(ex, lifetime.Token))
+                {
+                    Companion.CompanionErrorTrace.Report("loot-observations", ex);
+                    Ground = [];
+                    Status = $"Observations unavailable: {ex.Message}. Retrying; history is not current inventory.";
+                }
+                Changed?.Invoke();
+                await Task.Delay(TimeSpan.FromSeconds(2), lifetime.Token);
+            }
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+    }
+
+    public string Summary => Status +
+        (Ground.Count == 0 || Items.InventoryWarnings.Count == 0 ? "" : "\n" + string.Join("\n", Items.InventoryWarnings)) +
+        (feedErrors.Count == 0 ? "" : "\n" + string.Join("\n", feedErrors.Values)) +
+        (Items.HistoryLimited ? "\nHistory limit reached: keeping 500 acquisitions and 1,000 recently seen item types." : "");
+
+    private async Task RefreshInventoryAsync(string id, CancellationToken token)
+    {
+        var inventory = await api.InventoryAsync(origin, id, token);
+        if (!HasCharacter(inventory.CharacterId))
+        {
+            Items.ForgetInventoryBaseline(id);
+            feedErrors.Remove(id);
+            return;
+        }
+        var client = clients[id];
+        if (client.CharacterId != inventory.CharacterId)
+        {
+            client = new CaptureClient { Id = id, Ip = client.Ip, Hostname = client.Hostname, CharacterId = inventory.CharacterId };
+            client.Name = await api.CharacterNameAsync(origin, client.CharacterId, token);
+            clients[id] = client;
+        }
+        uint race = 0;
+        if (!string.IsNullOrEmpty(inventory.CharacterId))
+        {
+            try { race = (await api.CharacterIdentityAsync(origin, inventory.CharacterId, token)).Race; }
+            catch (Exception ex) when (Expected(ex, token))
+            {
+                // Missing appearance metadata leaves ordinary inventory scoring available.
+            }
+        }
+        Items.ApplyInventory(client, inventory, race);
+        feedErrors.Remove(id);
+    }
+
+    private async Task WatchAsync(string id, CancellationToken token)
+    {
+        try
+        {
+            while (!token.IsCancellationRequested)
+            {
+                try
+                {
+                    (string Owner, string Partner, ulong Session)? trade = null;
+                    await foreach (var entry in api.ItemEventsAsync(origin, id, token))
+                    {
+                        if (entry.Kind is "ready" or "gap" or "capture_stopped" or "capture_started" ||
+                            entry.Schema is "DungeonInfo" or "TradeComplete" or "TradeCancelR")
+                            trade = null;
+                        if (entry.Schema is "TradePartnerInfo" or "TradeInfo")
+                        {
+                            trade = null;
+                            string owner = clients[id].CharacterId;
+                            if (entry.Kind == "packet" && entry.Direction == "inbound" &&
+                                entry.Status == "decoded" && entry.Unread == 0 &&
+                                entry.Data.ValueKind == JsonValueKind.Object &&
+                                entry.Data.TryGetProperty("entity_id", out var actor) && actor.ValueKind == JsonValueKind.String &&
+                                actor.GetString() == owner &&
+                                entry.Data.TryGetProperty("partner_id", out var partner) && partner.ValueKind == JsonValueKind.String &&
+                                partner.GetString() is { } partnerId && ulong.TryParse(partnerId, out ulong numericId) &&
+                                numericId != 0 && partnerId != owner)
+                                trade = (owner, partnerId, entry.Session);
+                            continue;
+                        }
+                        if (entry.Kind is "ready" or "inventory" || entry.Schema == "DungeonInfo")
+                        {
+                            await RefreshInventoryAsync(id, token);
+                        }
+                        else if (entry.Kind is "gap" or "capture_stopped" or "capture_started")
+                        {
+                            Items.InvalidateInventory(id, "Capture changed; refreshing Airgetlam's inventory baseline.");
+                            await RefreshInventoryAsync(id, token);
+                        }
+                        else
+                        {
+                            var client = clients[id];
+                            if ((entry.Schema is "ItemNew" or "ItemUpdate") && entry.Kind == "packet" && entry.Status == "decoded" &&
+                                entry.Data.Deserialize<PrivateItem>(SettingsStore.JsonOptions) is { } item)
+                            {
+                                if (item.OwnerId is not ("" or "0") && item.OwnerClass is "" or "character" &&
+                                    client.CharacterId != item.OwnerId)
+                                {
+                                    // The trade stream announces the other side's item before the local inventory update.
+                                    if (entry.Acquisition.Length == 0 && trade == (client.CharacterId, item.OwnerId, entry.Session))
+                                        continue;
+                                    trade = null;
+                                    Items.InvalidateInventory(id, "Item owner changed; refreshing Airgetlam's inventory baseline.");
+                                    await RefreshInventoryAsync(id, token);
+                                    client = clients[id];
+                                }
+                                if (string.IsNullOrEmpty(client.Name) && !string.IsNullOrEmpty(client.CharacterId))
+                                    client.Name = await api.CharacterNameAsync(origin, client.CharacterId, token);
+                                clients[id] = client;
+                            }
+                            Items.ObserveItem(client, entry);
+                        }
+                        if (entry.Kind != "heartbeat") Changed?.Invoke();
+                    }
+                }
+                catch (Exception ex) when (Expected(ex, token))
+                {
+                    Companion.CompanionErrorTrace.Report("inventory-feed", ex, $"Capture client {id}");
+                    Items.InvalidateInventory(id, "Connection interrupted; inventory comparison paused until refreshed.");
+                    feedErrors[id] = $"{clients[id].Label}: {ex.Message}. Retrying; acquisitions may have been missed.";
+                    Changed?.Invoke();
+                }
+                await Task.Delay(TimeSpan.FromSeconds(2), token);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    private static bool HasCharacter(string? id) => !string.IsNullOrEmpty(id) && id != "0";
+
+    private static bool Expected(Exception ex, CancellationToken token) =>
+        ex is HttpRequestException or JsonException or IOException or InvalidDataException ||
+        ex is OperationCanceledException && !token.IsCancellationRequested;
+
+    public async Task StopAsync()
+    {
+        lifetime.Cancel();
+        if (running != null) await running;
+        await Task.WhenAll(feeds.Values.Select(f => f.Task));
+        foreach (var feed in feeds.Values) feed.Stop.Dispose();
+        lifetime.Dispose();
+    }
+}

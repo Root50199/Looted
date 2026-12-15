@@ -1,0 +1,13 @@
+# Looted
+
+Compare new Mabinogi gear with items you already own. Looted highlights useful reforges and suggests which pieces to keep based on your preferences.
+
+## Get started
+
+1. Start Airgetlam capture and open **Looted.exe**. Launch through Nuadha to use its selected server, or connect directly to your Airgetlam viewer.
+2. Choose the characters to track and set your preferred reforges for each equipment slot.
+3. Review new gear as it appears. Check the item details before discarding anything.
+
+Comparisons depend on the inventories Airgetlam has observed. A missing item may simply be unseen.
+
+Requires Windows and the .NET 11 Desktop Runtime. To build the desktop app with the .NET 11 SDK, run `dotnet build desktop/Looted.csproj -c Release`.

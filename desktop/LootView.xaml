@@ -1,0 +1,60 @@
+<UserControl x:Class="Looted.LootView"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Loaded="ViewLoaded">
+  <Grid Margin="8">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="3*" MinHeight="50"/><RowDefinition Height="Auto"/><RowDefinition x:Name="ChestAreaRow" Height="0"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <DockPanel Margin="0,0,0,12">
+      <TextBlock Text="Ground loot" FontSize="23" FontWeight="SemiBold"/>
+    </DockPanel>
+    <Grid Grid.Row="1" Margin="0,0,0,10">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+      <ComboBox x:Name="ClientFilter" DisplayMemberPath="Label" SelectionChanged="FilterChanged" AutomationProperties.Name="Visible to character"/>
+      <TextBox x:Name="ItemSearch" Grid.Column="1" Margin="10,0,0,0" TextChanged="FilterChanged" ToolTip="Search item name or ID" AutomationProperties.Name="Find a ground item"/>
+    </Grid>
+    <TextBlock x:Name="LootStatus" Grid.Row="2" Text="Connecting to Airgetlam..." TextWrapping="Wrap" Margin="0,0,0,10" MaxHeight="110"/>
+    <DataGrid x:Name="ItemsGrid" Grid.Row="3" IsReadOnly="True" RowStyle="{StaticResource ItemRows}" LoadingRow="AnimateGroundRow">
+      <DataGrid.Columns>
+        <DataGridTextColumn Header="Visible to" Binding="{Binding Character}" Width="220">
+          <DataGridTextColumn.ElementStyle>
+            <Style TargetType="TextBlock">
+              <Setter Property="TextWrapping" Value="Wrap"/>
+              <Setter Property="ToolTip" Value="{Binding Character}"/>
+            </Style>
+          </DataGridTextColumn.ElementStyle>
+        </DataGridTextColumn>
+        <DataGridTextColumn Header="Item" Binding="{Binding Name}" Width="*" MinWidth="120"/>
+        <DataGridTextColumn Header="Qty" Binding="{Binding Quantity}" Width="55"/>
+        <DataGridTextColumn Header="Item ID" Binding="{Binding ItemId}" Width="85"/>
+        <DataGridTemplateColumn Header="Actions" Width="230">
+          <DataGridTemplateColumn.CellTemplate><DataTemplate><StackPanel Orientation="Horizontal" Margin="2">
+            <Button Content="{Binding IgnoreAction}" Click="IgnoreClicked" Padding="8,5"/>
+            <Button Content="{Binding HighlightAction}" Click="HighlightClicked" Padding="8,5"/>
+          </StackPanel></DataTemplate></DataGridTemplateColumn.CellTemplate>
+        </DataGridTemplateColumn>
+        <DataGridTextColumn Header="Position" Binding="{Binding Position}" Width="160"/>
+        <DataGridTextColumn Header="Entity" Binding="{Binding EntityId}" Width="145"/>
+      </DataGrid.Columns>
+    </DataGrid>
+    <GridSplitter x:Name="ChestSplitter" Grid.Row="4" Height="8" HorizontalAlignment="Stretch"
+                  ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" Visibility="Collapsed"
+                  Background="#445069" ToolTip="Drag to resize the unopened chest list"
+                  AutomationProperties.Name="Resize unopened chest list"/>
+    <DockPanel x:Name="ChestPanel" Grid.Row="5" Visibility="Collapsed">
+      <TextBlock DockPanel.Dock="Top" Text="Unopened chests" FontWeight="SemiBold" Margin="0,0,0,5"/>
+      <ScrollViewer x:Name="ChestScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <ItemsControl x:Name="ChestsList">
+          <ItemsControl.ItemTemplate><DataTemplate>
+            <TextBlock Margin="0,2" ToolTip="{Binding Status}">
+              <TextBlock.Text><MultiBinding StringFormat="{}{0}: {1}"><Binding Path="Character"/><Binding Path="Unopened"/></MultiBinding></TextBlock.Text>
+            </TextBlock>
+          </DataTemplate></ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </DockPanel>
+    <StackPanel Grid.Row="6" Margin="0,10,0,0">
+      <TextBlock TextWrapping="Wrap" Foreground="#ADB7CB" FontSize="13"
+                 Text="Observed visibility, not ownership or confirmed pickup. Items present before capture may be missing. Floor packets do not include private reforge or grade data."/>
+    </StackPanel>
+  </Grid>
+</UserControl>

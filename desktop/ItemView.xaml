@@ -1,0 +1,41 @@
+<UserControl x:Class="Looted.ItemView"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <UserControl.Resources>
+    <Style x:Key="ItemCellText" TargetType="TextBlock">
+      <Setter Property="TextWrapping" Value="Wrap"/>
+      <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+  </UserControl.Resources>
+  <Grid Margin="8">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <DockPanel Margin="0,0,0,12">
+      <TextBlock x:Name="Heading" FontSize="23" FontWeight="SemiBold"/>
+    </DockPanel>
+    <Grid Grid.Row="1" Margin="0,0,0,10">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+      <ComboBox x:Name="CharacterFilter" DisplayMemberPath="Label" SelectionChanged="FilterChanged" AutomationProperties.Name="Character filter"/>
+      <TextBox x:Name="ItemSearch" Grid.Column="1" Margin="10,0,0,0" TextChanged="FilterChanged" ToolTip="Search item name or ID" AutomationProperties.Name="Find a recently observed item"/>
+    </Grid>
+    <TextBlock x:Name="StatusText" Grid.Row="2" TextWrapping="Wrap" MaxHeight="110" Margin="0,0,0,10"/>
+    <DataGrid x:Name="ItemsGrid" Grid.Row="3" IsReadOnly="True" RowStyle="{StaticResource ItemRows}">
+      <DataGrid.Columns>
+        <DataGridTextColumn Header="Character" Binding="{Binding Character}" Width="SizeToCells" MinWidth="110" MaxWidth="160" ElementStyle="{StaticResource ItemCellText}"/>
+        <DataGridTextColumn Header="Item" Binding="{Binding Name}" Width="2*" MinWidth="200" ElementStyle="{StaticResource ItemCellText}"/>
+        <DataGridTextColumn x:Name="ScoreColumn" Header="Score" Binding="{Binding Score, StringFormat=G6}" Width="SizeToCells" MinWidth="70" MaxWidth="100" SortMemberPath="Score"/>
+        <DataGridTextColumn x:Name="ProfileColumn" Header="Profile" Binding="{Binding Profile}" Width="SizeToCells" MinWidth="145" MaxWidth="205" ElementStyle="{StaticResource ItemCellText}"/>
+        <DataGridTextColumn x:Name="LinesColumn" Header="Reforges" Binding="{Binding Lines}" Width="3*" MinWidth="300" ElementStyle="{StaticResource ItemCellText}"/>
+        <DataGridTextColumn Header="Item ID" Binding="{Binding ItemId}" Width="SizeToCells" MinWidth="80" MaxWidth="105"/>
+        <DataGridTextColumn x:Name="SourceColumn" Header="Seen in" Binding="{Binding Source}" Width="100"/>
+        <DataGridTextColumn Header="Observed" Binding="{Binding SeenAt, StringFormat=HH:mm:ss}" Width="SizeToCells" MinWidth="90" MaxWidth="105"/>
+        <DataGridTemplateColumn Header="Ignore list" Width="105">
+          <DataGridTemplateColumn.CellTemplate><DataTemplate>
+            <Button Content="{Binding IgnoreAction}" Click="IgnoreClicked" Padding="8,5" Margin="3"/>
+          </DataTemplate></DataGridTemplateColumn.CellTemplate>
+        </DataGridTemplateColumn>
+      </DataGrid.Columns>
+    </DataGrid>
+    <TextBlock x:Name="Footnote" Grid.Row="4" Margin="0,10,0,0" FontSize="13" Foreground="#ADB7CB" TextWrapping="Wrap"/>
+  </Grid>
+</UserControl>

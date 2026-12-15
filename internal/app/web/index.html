@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Looted</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <p class="eyebrow">AIRGETLAM COMPANION</p>
+      <h1>Looted</h1>
+    </div>
+    <div id="connectionStatus" class="status" role="status">Loading settings…</div>
+  </header>
+
+  <main>
+    <section class="panel loot-launch">
+      <div>
+        <p class="eyebrow">LIVE OBSERVATIONS</p>
+        <h2>Loot on the ground</h2>
+        <p class="muted">See items observed by each captured character in a separate window.</p>
+        <p id="lootPopoutStatus" class="error-text" role="status"></p>
+      </div>
+      <a id="openGroundLoot" class="button secondary" href="/loot.html" target="looted-ground-loot">Open ground-loot popout</a>
+    </section>
+    <section class="panel connection-panel">
+      <div>
+        <p class="eyebrow">DATA SOURCE</p>
+        <h2>Airgetlam connection</h2>
+        <p class="muted">Looted reads the shared reforge catalog from your Airgetlam service.</p>
+      </div>
+      <label class="url-field">
+        <span>Service URL</span>
+        <input id="airgetlamURL" type="url" autocomplete="url" spellcheck="false">
+      </label>
+      <button id="refreshCatalog" class="button secondary" type="button">Refresh catalog</button>
+    </section>
+
+    <section class="panel">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">REFORGE SCORING</p>
+          <h2>Slot priorities</h2>
+          <p class="muted">Shared lists contain reforges available to every type in a slot; sublists contain equipment-specific reforges.</p>
+          <p class="muted">Line score = importance × (level / max level). A gear piece's score is the product of its line scores.</p>
+        </div>
+      </div>
+      <div class="slot-chooser">
+        <div id="slotTabs" class="tabs slot-tabs" role="tablist" aria-label="Gear slots"></div>
+        <button id="addSlot" class="button secondary" type="button">Add slot</button>
+      </div>
+      <div class="toolbar">
+        <div id="sublistTabs" class="tabs sublist-tabs" role="tablist" aria-label="Reforge sublists"></div>
+        <label class="search-field">
+          <span>Find a reforge</span>
+          <input id="effectSearch" type="search" placeholder="Search name or code">
+        </label>
+        <span id="catalogCount" class="muted"></span>
+      </div>
+      <p id="listContext" class="list-context"></p>
+      <div id="catalogMessage" class="message" role="status">Connect to Airgetlam to load reforges.</div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Reforge</th>
+              <th>Max level</th>
+              <th>Importance</th>
+              <th title="Only score if paired with other important line">only as dual+ line</th>
+              <th title="Normal maximum level, not limit break">Only score at max rank</th>
+            </tr>
+          </thead>
+          <tbody id="effectRows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <div class="settings-grid">
+      <section class="panel">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">HIGHLIGHTS</p>
+            <h2>Special gear</h2>
+            <p class="muted">Rules are saved now; applying them to tracked gear is part of the next data-integration step.</p>
+          </div>
+        </div>
+        <label class="check-row">
+          <input id="highlightMasterwork" type="checkbox">
+          <span>Highlight Masterwork-grade gear</span>
+        </label>
+        <label class="check-row">
+          <input id="highlightFigures" type="checkbox">
+          <span>Highlight Shineseeker homestead figures</span>
+        </label>
+      </section>
+
+      <section class="panel">
+        <p class="eyebrow">IGNORE LIST</p>
+        <h2>Items to ignore</h2>
+        <p class="muted">Saved IDs will be excluded when keep/scrap recommendations are connected.</p>
+        <form id="ignoreForm" class="ignore-form">
+          <label>
+            <span>Item ID</span>
+            <input id="ignoreItemID" type="number" min="1" step="1" required>
+          </label>
+          <button class="button secondary" type="submit">Add ID</button>
+        </form>
+        <ul id="ignoredItems" class="ignored-list"></ul>
+      </section>
+    </div>
+
+    <section class="panel next-panel">
+      <p class="eyebrow">INTEGRATION STATUS</p>
+      <h2>Gear comparison</h2>
+      <p class="muted">Ground-loot visibility is available in the popout. Keep/scrap comparisons still require confirmed inventory ownership and private item data from Airgetlam.</p>
+    </section>
+
+    <div class="savebar">
+      <span id="saveStatus" class="muted" role="status">Preferences are stored on this machine.</span>
+      <button id="saveSettings" class="button primary" type="button">Save preferences</button>
+    </div>
+  </main>
+  <script src="/app.js" defer></script>
+</body>
+</html>
