@@ -143,7 +143,13 @@ public sealed class AirgetlamClient : IDisposable
     public async Task<string> CharacterNameAsync(Uri origin, string characterId, CancellationToken token)
     {
         if (characterNames.TryGetValue((origin, characterId), out string? name)) return name;
-        var identity = await CharacterIdentityAsync(origin, characterId, token).ConfigureAwait(false);
+        PlayerIdentity identity;
+        try { identity = await CharacterIdentityAsync(origin, characterId, token).ConfigureAwait(false); }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+        {
+            // A newly discovered client can precede its profile. Retry on the next poll.
+            return string.Empty;
+        }
         if (identity.Name.Length > 0) characterNames[(origin, characterId)] = identity.Name;
         return identity.Name;
     }

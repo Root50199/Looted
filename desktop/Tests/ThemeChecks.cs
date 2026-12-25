@@ -201,8 +201,8 @@ internal static class ThemeChecks
             settings.IgnoredItemIds.Add(100);
             gear.Refresh();
             recent.Refresh();
-            Check(gearGrid.Items.Count == 0 && recentGrid.Items.OfType<ItemDisplayRow>().Single().IsIgnored,
-                "Ignoring removes the evaluation immediately but keeps the recent item available to unignore.");
+            Check(gearGrid.Items.Count == 1 && recentGrid.Items.OfType<ItemDisplayRow>().Single().IsIgnored,
+                "Ground ignores leave the gear row visible.");
             settings.IgnoredItemIds.Clear();
             settings.HighlightedItemIds.Clear();
             settings.Preferences["Head"]["equipment:Helm"][1].Importance = 0;

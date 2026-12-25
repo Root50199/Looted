@@ -133,10 +133,14 @@ try
     Check(body.Single(l => l.Id == "equipment:ClothArmorComm").Effects.Single().Id == 1013 &&
         body.Single(l => l.Id == "equipment:ClothArmor").Effects.Count == 0, "Commerce-only effect remains separate.");
 
-    foreach (string stateKind in new[] { "healthy", "removed", "degraded", "stopped", "identity-conflict", "capture-error", "mismatched", "unsupported", "bad-chests", "error" })
+    foreach (string stateKind in new[] { "healthy", "missing-name", "removed", "degraded", "stopped", "identity-conflict", "capture-error", "mismatched", "unsupported", "bad-chests", "error" })
     {
         using var api = new AirgetlamClient(new FixtureHandler(request =>
         {
+            if (stateKind == "missing-name" && request.RequestUri?.AbsolutePath == "/api/v2/players/123")
+                throw new HttpRequestException("Missing", null, System.Net.HttpStatusCode.NotFound);
+            if (stateKind == "missing-name" && request.RequestUri?.AbsolutePath == "/api/v2/clients")
+                return """{"version":2,"clients":[{"id":"client|192.0.2.1","character_id":"123","name":""}]}""";
             if (request.RequestUri?.AbsolutePath == "/api/v2/clients")
                 return """{"version":2,"clients":[{"id":"client|192.0.2.1","name":"Character"}]}""";
             Check(request.RequestUri?.Query.Contains("topics=loot") == true &&
@@ -158,7 +162,7 @@ try
             });
         }));
         var result = (await api.LootAsync(new Uri("http://localhost:8318"), CancellationToken.None)).Single();
-        if (stateKind == "healthy")
+        if (stateKind is "healthy" or "missing-name")
             Check(result.State?.GroundLoot.Single().EntityId == "9007199254740993" &&
                 result.State.ShineseekerChests is { Active: true, Unopened: 3, RarePending: 1 },
                 "Ground entity identity and per-client chest counts survive the API contract.");
@@ -403,8 +407,8 @@ try
     Check(tracking.Evaluate(evaluatedSettings, fixtureCatalog, out _).Single(r => r.CharacterId == characterB.CharacterId).Score == 3,
         "Updates re-evaluate existing acquisitions, but older observations cannot regress their score.");
     evaluatedSettings.IgnoredItemIds = [4001];
-    Check(tracking.Evaluate(evaluatedSettings, fixtureCatalog, out _).Count == 0 &&
-        tracking.Recent.Count == 1, "Ignoring hides evaluations but leaves the item available to unignore in Recently Seen.");
+    Check(tracking.Evaluate(evaluatedSettings, fixtureCatalog, out _).Count == 2 &&
+        tracking.Recent.Count == 1, "Ground ignores leave both gear entities visible.");
     evaluatedSettings.IgnoredItemIds = [];
     evaluatedSettings.Preferences["Body"]["equipment:ClothArmorComm"][1013].Importance = 0;
     var zeroScoreHighlights = tracking.Evaluate(evaluatedSettings, fixtureCatalog, out _);
@@ -539,8 +543,8 @@ try
         "The wrong-gender donor still scores, and only its exact wearable counterpart highlights for its owner.");
 
     inheritanceSettings.IgnoredItemIds.Add(2410032);
-    Check(inheritanceTracking.Evaluate(inheritanceSettings, inheritanceCatalog, out _).Single().EntityId == "910",
-        "Ignored items take precedence over the inheritance highlight.");
+    Check(inheritanceTracking.Evaluate(inheritanceSettings, inheritanceCatalog, out _).Any(r => r.EntityId == "911" && r.IsHighlighted),
+        "Ground ignores preserve inheritance highlights.");
     inheritanceSettings.IgnoredItemIds.Clear();
     var wearable = PrivateOf(Boots(characterA, "914", 2400618, (2720301, 11)));
     var target = PrivateOf(Boots(characterA, "911", 2410032));
@@ -1032,8 +1036,8 @@ try
     Check(special.Evaluate(specialSettings, comparisonCatalog, out _).Single() is { Score: > 0, IsHighlighted: true },
         "Better owned reforges cannot suppress a highlighted pickup.");
     specialSettings.IgnoredItemIds.Add(masterwork.Info.ItemId);
-    Check(special.Evaluate(specialSettings, comparisonCatalog, out _).Count == 0,
-        "Ignore still takes precedence over pickup highlighting.");
+    Check(special.Evaluate(specialSettings, comparisonCatalog, out _).Single().IsHighlighted,
+        "Ground ignores preserve gear highlights.");
     specialSettings.IgnoredItemIds.Clear();
     special.InvalidateInventory(characterA.Id, "test incomplete baseline");
     Check(special.Evaluate(specialSettings, comparisonCatalog, out _).Single().EntityId == "601" &&

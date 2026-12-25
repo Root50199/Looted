@@ -500,7 +500,6 @@ public sealed class ItemTracking
         {
             var item = acquisition.Item;
             bool locked = item.DungeonLoot is { Locked: true };
-            if (settings.IgnoredItemIds.Contains(item.Info.ItemId)) continue;
             bool highlighted = settings.HighlightedItemIds.Contains(item.Info.ItemId) ||
                 settings.Highlights.Masterwork && item.ItemGrade?.Category == 5;
             bool baselineComplete = completeOwners.Contains(acquisition.CharacterId);
@@ -646,7 +645,6 @@ public sealed class ItemTracking
                                 !IsWrongGender(existing, gender) &&
                                 (gender != EquipGender.Unknown || (variant.Gender == EquipGender.Unknown &&
                                     EquipmentVariants.ForItem(existing.Info.ItemId).Gender == EquipGender.Unknown)) &&
-                                !settings.IgnoredItemIds.Contains(existing.Info.ItemId) &&
                                 !settings.HighlightedItemIds.Contains(existing.Info.ItemId) &&
                                 existing.ItemGrade?.Category != 5 && existingWanted.Length > 0 &&
                                 existingWanted.All(old => wanted.Any(next => next.EffectId == old.EffectId && next.Level >= old.Level)) &&

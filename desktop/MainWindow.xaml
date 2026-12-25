@@ -120,8 +120,8 @@
         <ScrollViewer MaxHeight="265" VerticalScrollBarVisibility="Auto"><StackPanel Margin="18">
           <CheckBox x:Name="Masterwork" Content="Highlight Masterwork-grade gear" Click="SettingsChanged"/>
           <CheckBox x:Name="Figures" Content="Highlight Shineseeker homestead figures" Click="SettingsChanged"/>
-          <TextBlock Text="Ignored item IDs (comma, space, or newline separated)" Margin="0,18,0,8"/>
-          <TextBox x:Name="IgnoredIds" AcceptsReturn="True" MinHeight="36" MaxHeight="110" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" TextChanged="SettingsChanged" AutomationProperties.Name="Ignored item IDs"/>
+          <TextBlock Text="Ignored ground loot IDs (comma, space, or newline separated)" Margin="0,18,0,8"/>
+          <TextBox x:Name="IgnoredIds" AcceptsReturn="True" MinHeight="36" MaxHeight="110" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" TextChanged="SettingsChanged" AutomationProperties.Name="Ignored ground loot IDs"/>
           <ItemsControl x:Name="IgnoredNames" Margin="0,6,0,0">
             <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate><DataTemplate>
