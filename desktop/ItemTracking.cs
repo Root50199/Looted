@@ -8,7 +8,7 @@ public sealed record SeenItem(uint ItemId, string Name, string Character, string
 public sealed record AcquiredItem(string CharacterId, string Character, PrivateItem Item, DateTimeOffset AcquiredAt, DateTimeOffset ObservedAt);
 public sealed record GearEvaluation(string CharacterId, string Character, string Name, uint ItemId, string EntityId,
     string Profile, double Score, string Lines, DateTimeOffset AcquiredAt, bool IsHighlighted,
-    ushort Quantity = 0, string Colors = "", string Category = "");
+    ushort Quantity = 0, string Colors = "", string Category = "", bool IsDiscard = false);
 
 public sealed class ItemTracking
 {
@@ -214,6 +214,50 @@ public sealed class ItemTracking
             orbUsage[owner] = usage;
     }
 
+    internal record OrbCorrection(DateOnly Day, uint Quantity);
+    private readonly Dictionary<string, OrbCorrection> corrections;
+    public ItemTracking() : this(ReadCorrections()) { }
+    internal ItemTracking(Dictionary<string, OrbCorrection> corrections) => this.corrections = corrections;
+
+    private static Dictionary<string, OrbCorrection> ReadCorrections()
+    {
+        var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Looted", "orb-corrections.json");
+        try
+        {
+            return File.Exists(path) ? JsonSerializer.Deserialize<Dictionary<string, OrbCorrection>>(File.ReadAllText(path)) ?? [] : [];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            System.Diagnostics.Trace.TraceWarning("Cannot read orb corrections: {0}", ex.Message);
+            return [];
+        }
+    }
+
+    internal string OrbSummary(DateOnly today)
+    {
+        decimal total = 0;
+        DateOnly? first = null;
+        foreach (var owner in orbCharacters.Keys)
+        {
+            if (!orbUsage.TryGetValue(owner, out var usage)) continue;
+            total += usage.Total;
+            if (usage.Since != default)
+            {
+                var day = DateOnly.FromDateTime(usage.Since.LocalDateTime);
+                if (first == null || day < first) first = day;
+            }
+            if (corrections.GetValueOrDefault(owner) is {} correction)
+            {
+                total += correction.Quantity;
+                if (first == null || correction.Day < first) first = correction.Day;
+            }
+        }
+        if (orbUsage.Count == 0) return "Orb history unavailable";
+        string average = first is {} start && today >= start
+            ? (total / (today.DayNumber - start.DayNumber + 1)).ToString("N2") : "Unavailable";
+        return $"Total {total:N0}   |   Daily average {average}\nTracking since {first?.ToString("MM/dd/yy") ?? "Unavailable"}";
+    }
+
     public IReadOnlyList<OrbUseRow> OrbUseRows() => orbCharacters
         .Select(pair => OrbUse(pair.Key, pair.Value))
         .InCharacterOrder(row => row.Character)
@@ -224,7 +268,9 @@ public sealed class ItemTracking
         orbUsage.TryGetValue(owner, out var usage);
         string status = usage is null ? "Orb-use tracking unavailable; update Airgetlam." :
             usage.Reason + (usage.UnknownEntries > 0 ? $" {usage.UnknownEntries} entries have unverified use quantities." : "");
-        return new(owner, character, usage is null ? "?" : usage.Total.ToString() + (usage.UnknownEntries > 0 ? "+" : ""),
+        var correction = corrections.GetValueOrDefault(owner);
+        if (correction != null) status += $" Includes {correction.Quantity} on {correction.Day:MM/dd/yy}.";
+        return new(owner, character, usage is null ? "N/A" : ((decimal)usage.Total + (correction?.Quantity ?? 0)).ToString(),
             $"Character ID: {owner}. {status}");
     }
 
@@ -280,6 +326,23 @@ public sealed class ItemTracking
             if (upgrade.SkillId == 0 && upgrade.SkillVar == 0)
             {
                 // Airgetlam stat codes and client reforge catalog IDs use different numbering.
+                if (upgrade.HandlerId == 0x1B)
+                {
+                    string? legacyType = upgrade.Stat switch
+                    {
+                        3 => "ManaMax",
+                        29 => "lightning",
+                        162 => "MWAttackRange",
+                        163 => "MWCastingSpeed",
+                        195 => "dualgun_attack_max",
+                        _ => null
+                    };
+                    if (legacyType != null)
+                    {
+                        var matches = effects.Values.Where(e => e.Type == legacyType).Take(2).ToArray();
+                        if (matches.Length == 1) return new(matches[0].Id, (uint)upgrade.Value);
+                    }
+                }
                 uint effectId = upgrade.Stat switch
                 {
                     14 => 5, // Luck
@@ -324,7 +387,7 @@ public sealed class ItemTracking
         if (present && at < previous.At) return false;
         DateTimeOffset? unlockedAt = IsUnlockedDungeonLoot(item)
             ? present && IsUnlockedDungeonLoot(previous.Item) ? previous.UnlockedAt : at
-            : null;
+            : present && item.DungeonLoot is { Locked: true } ? previous.UnlockedAt : null;
         owned[key] = (item, at, unlockedAt, character);
         return true;
     }
@@ -425,14 +488,18 @@ public sealed class ItemTracking
                     (string.IsNullOrWhiteSpace(loot.Reason)
                         ? "Dungeon-loot lock state unavailable; update Airgetlam." : loot.Reason));
         var candidates = acquired.Values.Concat(owned.Values
-            .Where(h => IsUnlockedDungeonLoot(h.Item))
+            .Where(h => !h.Item.HasSpirit && h.Item.DungeonLoot?.Locked is not null)
             .Select(h => new AcquiredItem(h.Item.OwnerId, h.Character, h.Item, h.UnlockedAt ?? h.At, h.At)));
         var completeOwners = baselines.Values.Where(b => b.Complete).Select(b => b.Owner).ToHashSet();
+        var peersByOwner = owned.Where(p => IsKept(p.Value.Item) && p.Value.Item.Upgrades.Any(u => u.Type == 7))
+            .ToLookup(p => p.Key.Owner);
         var gearByOwner = owned.Values.Where(h => IsGear(h.Item)).Select(h => h.Item).ToLookup(i => i.OwnerId);
         Dictionary<(string Owner, string Slot, string Profile), Dictionary<uint, List<GearLine>>> targetsByProfile = [];
+        Dictionary<(string Owner, string Entity), GearEvaluation> displaced = [];
         foreach (var acquisition in candidates.OrderByDescending(a => a.AcquiredAt))
         {
             var item = acquisition.Item;
+            bool locked = item.DungeonLoot is { Locked: true };
             if (settings.IgnoredItemIds.Contains(item.Info.ItemId)) continue;
             bool highlighted = settings.HighlightedItemIds.Contains(item.Info.ItemId) ||
                 settings.Highlights.Masterwork && item.ItemGrade?.Category == 5;
@@ -443,6 +510,35 @@ public sealed class ItemTracking
             bool wrongGender = IsWrongGender(item, gender);
             var matchingProfiles = profiles.Where(p => p.Codes.Any(item.Info.ReforgeEquipment.Contains)).ToArray();
             Dictionary<uint, uint> inheritEffects = [];
+            // Inheritance replaces the recipient's own rolls. Only offer a tracked
+            // piece if one owned wearable upgrade covers its entire useful set.
+            bool CanOverwrite()
+            {
+                try
+                {
+                    var rolls = item.Upgrades.Where(u => u.Type == 7).Select(u => DecodeReforgeLine(u, effects)).ToArray();
+                    if (rolls.Length == 0) return true;
+                    if (matchingProfiles.Length == 0) return false;
+                    foreach (var profile in matchingProfiles)
+                    {
+                        var keep = Reforges.EligibleLines(rolls, profile.Preferences, NormalMaximaFor(item)).ToArray();
+                        if (keep.Length == 0) continue;
+                        var codes = profile.Slot is "Head" or "Body" or "Hands" or "Feet" or "Accessories"
+                            ? slotCodes[profile.Slot].AsEnumerable() : profile.Codes;
+                        if (!gearByOwner[acquisition.CharacterId].Any(other =>
+                        {
+                            if (other.EntityId == item.EntityId || IsWrongGender(other, gender) ||
+                                !EquipmentVariants.RaceMatches(EquipmentVariants.ForItem(other.Info.ItemId).Race, race) ||
+                                !codes.Any(other.Info.ReforgeEquipment.Contains)) return false;
+                            var decoded = other.Upgrades.Where(u => u.Type == 7).Select(u => DecodeReforgeLine(u, effects)).ToArray();
+                            var replacement = Reforges.EligibleLines(decoded, profile.Preferences, NormalMaximaFor(other)).ToArray();
+                            return keep.All(old => replacement.Any(next => next.EffectId == old.EffectId && next.Level > old.Level));
+                        })) return false;
+                    }
+                    return true;
+                }
+                catch (InvalidDataException) { return false; }
+            }
             if (baselineComplete && variant.Counterpart != 0 && variant.Gender == gender &&
                 EquipmentVariants.RaceMatches(variant.Race, race))
             {
@@ -467,6 +563,7 @@ public sealed class ItemTracking
                 if (!errors.Contains(warning)) errors.Add(warning);
             }
             var targetMaxima = NormalMaximaFor(item);
+            if (inheritEffects.Count != 0 && !CanOverwrite()) inheritEffects.Clear();
             string inheritance = inheritEffects.Count == 0 ? "" : "Inherit " +
                 string.Join(", ", inheritEffects.OrderBy(pair => pair.Key).Select(pair =>
                     $"{effects[pair.Key].Name} {pair.Value}/{targetMaxima[pair.Key]}"));
@@ -484,7 +581,7 @@ public sealed class ItemTracking
                         return $"{label} {upgrade.ReforgeLevel}";
                     }
                 }));
-            highlighted |= inheritance.Length > 0;
+            highlighted = inheritance.Length > 0 || (!locked && highlighted);
             GearEvaluation? highlightRow = null;
             if (highlighted)
             {
@@ -514,14 +611,14 @@ public sealed class ItemTracking
                         var wanted = lines.Where(l => profile.Preferences.TryGetValue(l.EffectId, out var preference) &&
                             preference.Importance > 0 && (!preference.OnlyScoreAtMaxRank || l.Level >= maxima[l.EffectId])).ToArray();
                         bool covered = false;
+                        List<GearEvaluation> replaced = [];
                         List<string>? comparisonErrors = null;
-                        foreach (var peer in owned.Where(p => !highlighted && p.Key.Owner == acquisition.CharacterId &&
-                            p.Key.Entity != item.EntityId && IsKept(p.Value.Item)))
+                        foreach (var peer in peersByOwner[acquisition.CharacterId])
                         {
+                            if (peer.Key.Entity == item.EntityId) continue;
                             var existing = peer.Value.Item;
+                            if (locked && existing.DungeonLoot is not { Locked: true }) continue;
                             if (!wrongGender && IsWrongGender(existing, gender)) continue;
-                            var existingUpgrades = existing.Upgrades.Where(u => u.Type == 7).ToArray();
-                            if (existingUpgrades.Length == 0) continue;
                             if (existing.Info.ReforgeEquipment.Count == 0)
                             {
                                 (comparisonErrors ??= []).Add($"{acquisition.Character}: Owned item {existing.Info.DisplayName} lacks equipment metadata; comparison incomplete, candidate scores are not keep verdicts.");
@@ -529,7 +626,7 @@ public sealed class ItemTracking
                             }
                             if (!comparisonCodes.Any(existing.Info.ReforgeEquipment.Contains)) continue;
                             GearLine[] existingLines;
-                            try { existingLines = existingUpgrades.Select(u => DecodeReforgeLine(u, effects)).ToArray(); }
+                            try { existingLines = existing.Upgrades.Where(u => u.Type == 7).Select(u => DecodeReforgeLine(u, effects)).ToArray(); }
                             catch (InvalidDataException)
                             {
                                 (comparisonErrors ??= []).Add($"{acquisition.Character}: Owned item {existing.Info.DisplayName} has unmapped reforge metadata; comparison incomplete, candidate scores are not keep verdicts.");
@@ -539,15 +636,39 @@ public sealed class ItemTracking
                             if (Reforges.Score(existingLines, profile.Preferences, existingMaxima) <= 0) continue;
                             var existingWanted = existingLines.Where(l => profile.Preferences.TryGetValue(l.EffectId, out var p) &&
                                 p.Importance > 0 && (!p.OnlyScoreAtMaxRank || l.Level >= existingMaxima[l.EffectId])).ToArray();
+                            // One replacement must improve the set of tracked rolls.
+                            bool earlier = peer.Value.UnlockedAt is { } first
+                                ? first < acquisition.AcquiredAt
+                                : !acquired.TryGetValue(peer.Key, out var prior) || prior.AcquiredAt < acquisition.AcquiredAt;
+                            // Snapshot timestamps are observation times, not acquisition order.
+                            bool bothLocked = locked;
+                            if (baselineComplete && (bothLocked || earlier) && !wrongGender && !existing.HasSpirit &&
+                                !IsWrongGender(existing, gender) &&
+                                (gender != EquipGender.Unknown || (variant.Gender == EquipGender.Unknown &&
+                                    EquipmentVariants.ForItem(existing.Info.ItemId).Gender == EquipGender.Unknown)) &&
+                                !settings.IgnoredItemIds.Contains(existing.Info.ItemId) &&
+                                !settings.HighlightedItemIds.Contains(existing.Info.ItemId) &&
+                                existing.ItemGrade?.Category != 5 && existingWanted.Length > 0 &&
+                                existingWanted.All(old => wanted.Any(next => next.EffectId == old.EffectId && next.Level >= old.Level)) &&
+                                wanted.Any(next => !existingWanted.Any(old => old.EffectId == next.EffectId && old.Level >= next.Level)))
+                            {
+                                var oldScore = Reforges.Score(existingLines, profile.Preferences, existingMaxima);
+                                replaced.Add(new(acquisition.CharacterId, acquisition.Character, existing.Info.DisplayName,
+                                    existing.Info.ItemId, existing.EntityId, $"Discard candidate - replaced by {item.Info.DisplayName}",
+                                    oldScore, DescribeReforges(existing), acquisition.AcquiredAt, false, existing.Info.Amount,
+                                    string.Join(",", existing.Info.Colors ?? []), existing.Info.Category, IsDiscard: true));
+                            }
                             if (!wanted.All(w => existingWanted.Any(l => l.EffectId == w.EffectId && l.Level >= w.Level))) continue;
                             bool older = !acquired.TryGetValue(peer.Key, out var peerAcquisition) ||
                                 peerAcquisition.AcquiredAt < acquisition.AcquiredAt ||
                                 peerAcquisition.AcquiredAt == acquisition.AcquiredAt &&
                                     string.CompareOrdinal(peer.Key.Entity, item.EntityId) < 0;
                             bool better = existingWanted.Any(l => !wanted.Any(w => w.EffectId == l.EffectId && w.Level >= l.Level));
-                            if (older || better) { covered = true; break; }
+                            if (better || older && !locked) { covered = true; break; }
                         }
-                        if (covered && !highlighted) continue;
+                        if (!covered && comparisonErrors is null)
+                            foreach (var old in replaced) displaced.TryAdd((old.CharacterId, old.EntityId), old);
+                        if (locked || covered && !highlighted) continue;
                         if (comparisonErrors is not null) errors.AddRange(comparisonErrors);
                         if (highlightRow is not null) rows.Remove(highlightRow);
                         rows.Add(new(acquisition.CharacterId, acquisition.Character, item.Info.DisplayName, item.Info.ItemId,
@@ -561,6 +682,12 @@ public sealed class ItemTracking
                 }
             }
             catch (InvalidDataException ex) { errors.Add($"{acquisition.Character}: {item.Info.DisplayName}: {ex.Message}"); }
+        }
+        foreach (var (key, old) in displaced)
+        {
+            if (rows.Any(r => r.CharacterId == key.Owner && r.EntityId == key.Entity && r.IsHighlighted)) continue;
+            rows.RemoveAll(r => r.CharacterId == key.Owner && r.EntityId == key.Entity);
+            rows.Add(old);
         }
         return rows;
     }

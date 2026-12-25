@@ -15,6 +15,7 @@
     <Compile Include="..\ItemTracking.cs" Link="ItemTracking.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="..\EquipmentVariants.cs" Link="EquipmentVariants.cs" />
+    <EmbeddedResource Include="../ReforgeDefaults.json" LogicalName="Looted.ReforgeDefaults.json" />
     <EmbeddedResource Include="..\EquipmentVariants.csv" LogicalName="Looted.EquipmentVariants.csv" />
   </ItemGroup>
 </Project>

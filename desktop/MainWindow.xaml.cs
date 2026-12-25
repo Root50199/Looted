@@ -24,6 +24,7 @@ public partial class MainWindow : Window
     private ItemView? recentView;
     private Window? orbUsesWindow;
     private ItemsControl? orbUsesList;
+    private TextBlock? orbSummary;
     private TextBlock? orbUsesStatus;
     private readonly WindowSizeStore windowSizeStore;
     private readonly TrayController tray;
@@ -33,6 +34,8 @@ public partial class MainWindow : Window
     private Uri? monitorOrigin;
     private bool ready, dirty, windowSizeAvailable = true;
 
+    private readonly System.Windows.Threading.DispatcherTimer autoSave = new() { Interval = TimeSpan.FromMilliseconds(750) };
+
     public MainWindow(SettingsStore store, Settings settings, AirgetlamClient? airgetlam = null)
     {
         this.store = store;
@@ -40,14 +43,30 @@ public partial class MainWindow : Window
         this.airgetlam = airgetlam ?? new AirgetlamClient();
         windowSizeStore = new WindowSizeStore(store.Path);
         InitializeComponent();
+        MinimizeButton.Click += (_, _) => WindowState = WindowState.Minimized;
+        MaximizeButton.Click += (_, _) => WindowState = WindowState == WindowState.Maximized
+            ? WindowState.Normal : WindowState.Maximized;
+        CloseButton.Click += (_, _) => Close();
+        StateChanged += (_, _) =>
+        {
+            var full = WindowState == WindowState.Maximized;
+            MaximizeButton.Content = full ? "\uE923" : "\uE922";
+            var action = full ? "Restore" : "Maximize";
+            MaximizeButton.ToolTip = action;
+            System.Windows.Automation.AutomationProperties.SetName(MaximizeButton, action);
+            BorderThickness = new Thickness(full ? SystemParameters.WindowResizeBorderThickness.Left + 4 : 0);
+        };
+        autoSave.Tick += (_, _) => Save();
         OrbSection.Expanded += (_, _) => OrbSectionRow.Height = orbPanelHeight;
         OrbSection.Collapsed += (_, _) =>
         {
             orbPanelHeight = OrbSectionRow.Height;
             OrbSectionRow.Height = GridLength.Auto;
         };
+        ItemSection.Expanded += (_, _) => ReforgeSection.IsExpanded = false;
         ReforgeSection.Expanded += (_, _) =>
         {
+            ItemSection.IsExpanded = false;
             ReforgeSectionRow.MinHeight = 180;
             ReforgeSectionRow.Height = reforgePanelHeight;
         };
@@ -101,6 +120,12 @@ public partial class MainWindow : Window
 
     internal void RestoreFromTray() => tray.Restore();
 
+    private void ToggleConnection(object sender, RoutedEventArgs e)
+    {
+        ConnectionSettings.Visibility = ConnectionSettings.Visibility == Visibility.Visible
+            ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     private void ResizeOrbs(object sender, System.Windows.Controls.Primitives.DragDeltaEventArgs e)
     {
         double available = OrbSectionRow.ActualHeight + ReforgeSectionRow.ActualHeight;
@@ -115,13 +140,63 @@ public partial class MainWindow : Window
         if (!ready) return;
         dirty = true;
         Title = "Looted *";
-        SaveStatus.Text = "Unsaved changes.";
+        autoSave.Stop();
+        autoSave.Start();
+        SaveStatus.Text = "Saving changes...";
         SaveStatus.Foreground = Brushes.Khaki;
         gearView?.Refresh();
         recentView?.Refresh();
     }
 
-    private void SettingsChanged(object sender, RoutedEventArgs e) => MarkDirty();
+    private CancellationTokenSource? ruleLookup;
+    private readonly Dictionary<(Uri, uint), string> ruleNames = new();
+
+    private void SettingsChanged(object sender, RoutedEventArgs e)
+    {
+        MarkDirty();
+        if (ready && (sender == IgnoredIds || sender == HighlightedIds)) RefreshRuleNames();
+    }
+
+    private async void RefreshRuleNames()
+    {
+        ruleLookup?.Cancel();
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        ruleLookup = request;
+        var origin = monitorOrigin;
+        static uint[] Parse(string text) => text.Split([',', ' ', '\r', '\n', '\t'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(s => uint.TryParse(s, out var id) ? id : 0u).Where(id => id != 0).Distinct().ToArray();
+        var ignored = Parse(IgnoredIds.Text);
+        var highlighted = Parse(HighlightedIds.Text);
+        RuleChip Label(uint id) => new(id, origin != null && ruleNames.TryGetValue((origin, id), out var name)
+            ? $"{name} ({id})" : $"Unknown item ({id})");
+        void Render()
+        {
+            IgnoredNames.ItemsSource = ignored.Select(Label).ToArray();
+            HighlightedNames.ItemsSource = highlighted.Select(Label).ToArray();
+        }
+        try
+        {
+            Render();
+            if (origin == null) return;
+            await Task.Delay(300, request.Token);
+            foreach (var group in ignored.Union(highlighted).Where(id => !ruleNames.ContainsKey((origin, id))).Chunk(6))
+            {
+                await Task.WhenAll(group.Select(async id =>
+                {
+                    try
+                    {
+                        var name = await airgetlam.ItemNameAsync(origin, id, request.Token);
+                        if (!string.IsNullOrWhiteSpace(name)) ruleNames[(origin, id)] = name;
+                    }
+                    catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException or InvalidDataException or OperationCanceledException) { }
+                }));
+                request.Token.ThrowIfCancellationRequested();
+                Render();
+            }
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        finally { if (ruleLookup == request) ruleLookup = null; }
+    }
     private async void WindowLoaded(object sender, RoutedEventArgs e) => await ConnectAsync(true);
     private async void ConnectClicked(object sender, RoutedEventArgs e) => await ConnectAsync(false);
 
@@ -131,6 +206,7 @@ public partial class MainWindow : Window
         try
         {
             var origin = SettingsStore.ValidateOrigin(ServiceUrl.Text);
+            ConnectionStatus.Foreground = Brushes.Gold;
             ConnectionStatus.Text = $"Connecting to {origin}...";
             try
             {
@@ -156,13 +232,14 @@ public partial class MainWindow : Window
                 monitorOrigin = origin;
                 monitor.Changed += RefreshOrbs;
                 monitor.Start();
-                gearView = new ItemView(monitor, settings, () => catalog, ChangeItemRule, true);
+                gearView = new ItemView(monitor, settings, () => catalog, ChangeItemRule, true, Save);
                 lootView = new LootView(airgetlam, origin, () => settings.IgnoredItemIds,
                     () => settings.HighlightedItemIds, ChangeItemRule);
                 GearHost.Content = gearView;
                 LootHost.Content = lootView;
             }
             else gearView?.Refresh();
+            RefreshRuleNames();
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or IOException or InvalidDataException or OperationCanceledException or NetworkInformationException)
@@ -204,6 +281,7 @@ public partial class MainWindow : Window
         var rows = monitor?.Items.OrbRows(monitor.Ground.Select(snapshot => snapshot.Client.Id).ToHashSet());
         if (rows == null || OrbsGrid.ItemsSource is not IReadOnlyList<OrbRow> previous || !previous.SequenceEqual(rows))
             OrbsGrid.ItemsSource = rows;
+        if (orbSummary != null) orbSummary.Text = monitor?.Items.OrbSummary(DateOnly.FromDateTime(DateTime.Now)) ?? "Loading orb usage...";
         if (orbUsesList != null) orbUsesList.ItemsSource = monitor?.Items.OrbUseRows();
         if (orbUsesStatus != null) orbUsesStatus.Text = monitor?.OrbUsageStatus ?? "";
     }
@@ -220,9 +298,12 @@ public partial class MainWindow : Window
             var template = (DataTemplate)FindResource("OrbUseRowTemplate");
             orbUsesList = new ItemsControl { ItemTemplate = template };
             var content = new DockPanel { Margin = new Thickness(14) };
+            orbSummary = new TextBlock { FontSize = 16, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0,0,0,6) };
+            DockPanel.SetDock(orbSummary, Dock.Top);
+            content.Children.Add(orbSummary);
             var note = new TextBlock
             {
-                Text = "Observed lifetime orb use\n+ excludes unverified entries; earlier unrecorded uses are not included.",
+                Text = "Across all characters, including today. Unverified uses are excluded.",
                 TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12)
             };
             DockPanel.SetDock(note, Dock.Top);
@@ -234,10 +315,10 @@ public partial class MainWindow : Window
             orbUsesWindow = new Window
             {
                 Title = "Looted - Orb use", Owner = this, Content = content,
-                Width = 340, Height = 480, MinWidth = 250, MinHeight = 200,
+                Width = 390, Height = 480, MinWidth = 250, MinHeight = 200,
                 Style = (Style)FindResource(typeof(Window))
             };
-            orbUsesWindow.Closed += (_, _) => { orbUsesWindow = null; orbUsesList = null; orbUsesStatus = null; };
+            orbUsesWindow.Closed += (_, _) => { orbUsesWindow = null; orbSummary = null; orbUsesList = null; orbUsesStatus = null; };
             RefreshOrbs();
             orbUsesWindow.Show();
         }
@@ -266,6 +347,7 @@ public partial class MainWindow : Window
         ConnectButton.IsEnabled = DiscoverButton.IsEnabled = false;
         try
         {
+            ConnectionStatus.Foreground = Brushes.Gold;
             ConnectionStatus.Text = "Searching for Airgetlam on the LAN...";
             if (await DiscoverOriginAsync()) await ConnectAsync(false);
         }
@@ -341,6 +423,7 @@ public partial class MainWindow : Window
 
     private bool Save()
     {
+        autoSave.Stop();
         try
         {
             var ids = ReadIds(IgnoredIds.Text);
@@ -373,13 +456,27 @@ public partial class MainWindow : Window
     private static List<uint> ReadIds(string text) => text.Split([',', ' ', '\r', '\n', '\t'], StringSplitOptions.RemoveEmptyEntries)
         .Select(s => uint.TryParse(s, out uint id) && id > 0 ? id : throw new InvalidDataException($"Invalid item ID: {s}")).ToList();
 
-    private bool ChangeItemRule(uint id, bool highlight)
+    private sealed record RuleChip(uint Id, string Label);
+
+    private void RemoveRule(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: RuleChip rule } button)
+            ChangeItemRule(rule.Id, button.Tag as string == "Highlighted", removeOnly: true);
+    }
+
+    private bool ChangeItemRule(uint id, bool highlight) => ChangeItemRule(id, highlight, false);
+
+    private bool ChangeItemRule(uint id, bool highlight, bool removeOnly)
     {
         try
         {
             var target = highlight ? HighlightedIds : IgnoredIds;
             var ids = ReadIds(target.Text);
-            if (!ids.Remove(id)) ids.Add(id);
+            if (ids.RemoveAll(value => value == id) == 0)
+            {
+                if (removeOnly) return false;
+                ids.Add(id);
+            }
             target.Text = string.Join(", ", ids.Order());
             if (Save()) return true;
             MessageBox.Show(this, SaveStatus.Text, "Could not save item rule", MessageBoxButton.OK, MessageBoxImage.Error);
@@ -409,11 +506,10 @@ public partial class MainWindow : Window
 
     private void WindowClosing(object? sender, CancelEventArgs e)
     {
-        if (dirty)
+        if (dirty && !Save())
         {
-            var result = MessageBox.Show(this, "Save your preference changes before closing?", "Looted",
-                MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
-            e.Cancel = result == MessageBoxResult.Cancel || result == MessageBoxResult.Yes && !Save();
+            e.Cancel = MessageBox.Show(this, SaveStatus.Text + "\nClose and discard unsaved edits?", "Looted",
+                MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes;
         }
         if (e.Cancel || !windowSizeAvailable) return;
         try

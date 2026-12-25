@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <Application.Resources>
     <Style TargetType="Window">
-      <Setter Property="Background" Value="#11151D"/>
+      <Setter Property="Background" Value="#111827"/>
       <Setter Property="Foreground" Value="#EDF0F7"/>
       <Setter Property="FontFamily" Value="Segoe UI"/>
       <Setter Property="FontSize" Value="16"/>
@@ -139,6 +139,11 @@
         <DataTrigger Binding="{Binding IsHighlighted}" Value="True">
           <Setter Property="Background" Value="#57451E"/>
           <Setter Property="Foreground" Value="#FFF0AD"/>
+          <Setter Property="FontWeight" Value="SemiBold"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding IsDiscard}" Value="True">
+          <Setter Property="Background" Value="#79272D"/>
+          <Setter Property="Foreground" Value="#FFF1F1"/>
           <Setter Property="FontWeight" Value="SemiBold"/>
         </DataTrigger>
       </Style.Triggers>

@@ -28,8 +28,9 @@ public sealed class SettingsStore(string path)
 
     public Settings Load()
     {
-        if (!File.Exists(Path)) return new Settings();
-        using var stream = File.OpenRead(Path);
+        using var stream = File.Exists(Path) ? File.OpenRead(Path) :
+            typeof(SettingsStore).Assembly.GetManifestResourceStream("Looted.ReforgeDefaults.json")
+            ?? throw new InvalidDataException("Missing built-in reforge preferences.");
         var settings = JsonSerializer.Deserialize<Settings>(stream, JsonOptions)
             ?? throw new InvalidDataException("Settings must contain a JSON object.");
         if (settings.Version == 2)
@@ -72,6 +73,9 @@ public sealed class SettingsStore(string path)
                     throw new InvalidDataException($"Invalid reforge preferences in {slot}/{list}.");
             }
         }
+        if (settings.IgnoredGearEntities is null || settings.IgnoredGearEntities.Any(id =>
+            !ulong.TryParse(id, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var value) || value == 0))
+            throw new InvalidDataException("Ignored gear requires a valid item entity ID.");
         if (settings.IgnoredItemIds.Contains(0) || settings.IgnoredItemIds.Distinct().Count() != settings.IgnoredItemIds.Count)
             throw new InvalidDataException("Ignored item IDs must be positive and unique.");
         settings.IgnoredItemIds.Sort();

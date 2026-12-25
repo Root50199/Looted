@@ -3,10 +3,13 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Loaded="ViewLoaded">
   <Grid Margin="8">
-    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="3*" MinHeight="50"/><RowDefinition Height="Auto"/><RowDefinition x:Name="ChestAreaRow" Height="0"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-    <DockPanel Margin="0,0,0,12">
+    <Grid.RowDefinitions><RowDefinition x:Name="ChestAreaRow" Height="0"/><RowDefinition Height="Auto"/><RowDefinition Height="3*" MinHeight="50"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <Grid Grid.Row="2">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+    <StackPanel Grid.Row="0" Margin="0,0,0,12">
+      <TextBlock x:Name="ChestReminder" Foreground="Gold" FontWeight="Bold" TextWrapping="Wrap" Visibility="Collapsed"/>
       <TextBlock Text="Ground loot" FontSize="23" FontWeight="SemiBold"/>
-    </DockPanel>
+    </StackPanel>
     <Grid Grid.Row="1" Margin="0,0,0,10">
       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
       <ComboBox x:Name="ClientFilter" DisplayMemberPath="Label" SelectionChanged="FilterChanged" AutomationProperties.Name="Visible to character"/>
@@ -36,11 +39,12 @@
         <DataGridTextColumn Header="Entity" Binding="{Binding EntityId}" Width="145"/>
       </DataGrid.Columns>
     </DataGrid>
-    <GridSplitter x:Name="ChestSplitter" Grid.Row="4" Height="8" HorizontalAlignment="Stretch"
+    </Grid>
+    <GridSplitter x:Name="ChestSplitter" Grid.Row="1" Height="8" HorizontalAlignment="Stretch"
                   ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" Visibility="Collapsed"
                   Background="#445069" ToolTip="Drag to resize the unopened chest list"
                   AutomationProperties.Name="Resize unopened chest list"/>
-    <DockPanel x:Name="ChestPanel" Grid.Row="5" Visibility="Collapsed">
+    <DockPanel x:Name="ChestPanel" Grid.Row="0" Visibility="Collapsed">
       <TextBlock DockPanel.Dock="Top" Text="Unopened chests" FontWeight="SemiBold" Margin="0,0,0,5"/>
       <ScrollViewer x:Name="ChestScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <ItemsControl x:Name="ChestsList">
@@ -52,7 +56,7 @@
         </ItemsControl>
       </ScrollViewer>
     </DockPanel>
-    <StackPanel Grid.Row="6" Margin="0,10,0,0">
+    <StackPanel Grid.Row="3" Margin="0,10,0,0">
       <TextBlock TextWrapping="Wrap" Foreground="#ADB7CB" FontSize="13"
                  Text="Observed visibility, not ownership or confirmed pickup. Items present before capture may be missing. Floor packets do not include private reforge or grade data."/>
     </StackPanel>

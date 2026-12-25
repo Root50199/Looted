@@ -3,9 +3,22 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:Looted"
         Style="{StaticResource {x:Type Window}}"
-        Title="Looted" Width="1600" Height="900" MinWidth="780" MinHeight="540"
+        WindowStyle="None" Title="Looted" Width="1600" Height="900" MinWidth="780" MinHeight="540"
         Loaded="WindowLoaded" Closing="WindowClosing" Closed="WindowClosed">
+  <WindowChrome.WindowChrome>
+    <WindowChrome CaptionHeight="42" GlassFrameThickness="0" ResizeBorderThickness="5" CornerRadius="0" UseAeroCaptionButtons="False"/>
+  </WindowChrome.WindowChrome>
   <Window.Resources>
+    <Style x:Key="CaptionButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Width" Value="38"/>
+      <Setter Property="Height" Value="30"/>
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="Margin" Value="0"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+    </Style>
     <BooleanToVisibilityConverter x:Key="ExpandedVisibility"/>
     <DataTemplate x:Key="OrbUseRowTemplate">
       <DockPanel Margin="0,3" ToolTip="{Binding UsageStatus}">
@@ -14,28 +27,42 @@
       </DockPanel>
     </DataTemplate>
   </Window.Resources>
-  <Grid Margin="18">
+  <Grid Margin="18,6,18,18">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
       <RowDefinition x:Name="OrbSectionRow" Height="Auto"/>
+      <RowDefinition Height="Auto"/>
       <RowDefinition Height="Auto"/>
       <RowDefinition x:Name="ReforgeSectionRow" Height="Auto"/>
       <RowDefinition Height="Auto"/>
       <RowDefinition Height="*" MinHeight="100"/>
     </Grid.RowDefinitions>
-    <DockPanel Margin="0,0,0,14">
-      <CheckBox DockPanel.Dock="Right" Content="Always on top" IsChecked="{Binding Topmost, RelativeSource={RelativeSource AncestorType=Window}, Mode=TwoWay}"/>
-      <TextBlock Text="Looted" FontSize="26" FontWeight="SemiBold"/>
+    <DockPanel Margin="0,0,-12,8">
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0" WindowChrome.IsHitTestVisibleInChrome="True">
+        <Button x:Name="MinimizeButton" Style="{StaticResource CaptionButton}" Content="&#xE921;" AutomationProperties.Name="Minimize" ToolTip="Minimize"/>
+        <Button x:Name="MaximizeButton" Style="{StaticResource CaptionButton}" Content="&#xE922;" AutomationProperties.Name="Maximize" ToolTip="Maximize"/>
+        <Button x:Name="CloseButton" Style="{StaticResource CaptionButton}" Content="&#xE8BB;" AutomationProperties.Name="Close" ToolTip="Close"/>
+      </StackPanel>
+      <Button x:Name="ConnectionGear" WindowChrome.IsHitTestVisibleInChrome="True" DockPanel.Dock="Right" Content="&#xE713;" FontFamily="Segoe MDL2 Assets"
+              FontSize="18" Padding="8" Margin="12,0,0,0" ToolTip="Connection settings"
+              AutomationProperties.Name="Connection settings" Click="ToggleConnection"/>
+      <CheckBox DockPanel.Dock="Right" Content="Always on top" WindowChrome.IsHitTestVisibleInChrome="True" IsChecked="{Binding Topmost, RelativeSource={RelativeSource AncestorType=Window}, Mode=TwoWay}"/>
+      <StackPanel Orientation="Horizontal">
+        <TextBlock Text="Looted" FontSize="24" FontWeight="SemiBold"/>
+        <Ellipse x:Name="ConnectionDot" Width="12" Height="12" Margin="10,0,0,0"
+                 WindowChrome.IsHitTestVisibleInChrome="True" Fill="{Binding Foreground, ElementName=ConnectionStatus}"
+                 ToolTip="{Binding Text, ElementName=ConnectionStatus}" AutomationProperties.Name="{Binding Text, ElementName=ConnectionStatus}"/>
+      </StackPanel>
     </DockPanel>
-    <Grid Grid.Row="1" Margin="0,0,0,8">
+    <Grid x:Name="ConnectionSettings" Visibility="Collapsed" Grid.Row="1" Margin="0,0,0,8">
       <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
       <TextBlock Text="Airgetlam" VerticalAlignment="Center" Margin="0,0,12,0"/>
       <TextBox x:Name="ServiceUrl" Grid.Column="1" TextChanged="SettingsChanged" AutomationProperties.Name="Airgetlam URL"/>
       <Button x:Name="ConnectButton" Grid.Column="2" Content="Connect / Refresh" Click="ConnectClicked"/>
       <Button x:Name="DiscoverButton" Grid.Column="3" Content="Find on LAN" Click="DiscoverClicked"/>
     </Grid>
-    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" MaxHeight="96" Margin="0,0,0,8">
-      <TextBlock x:Name="ConnectionStatus" Text="Connecting..." TextWrapping="Wrap"/>
+    <ScrollViewer Grid.Row="2" Visibility="{Binding Visibility, ElementName=ConnectionSettings}" VerticalScrollBarVisibility="Auto" MaxHeight="96" Margin="0,0,0,8">
+      <TextBlock x:Name="ConnectionStatus" Foreground="Gold" Text="Connecting..." TextWrapping="Wrap"/>
     </ScrollViewer>
     <Expander x:Name="OrbSection" Grid.Row="3" IsExpanded="True" Foreground="#EDF0F7" Margin="0,0,0,4">
       <Expander.Header>
@@ -88,7 +115,47 @@
                   ToolTip="Drag to resize the orb panel" AutomationProperties.Name="Resize orb panel">
       <Thumb.Template><ControlTemplate TargetType="Thumb"><Border Background="{TemplateBinding Background}"/></ControlTemplate></Thumb.Template>
     </Thumb>
-    <Expander x:Name="ReforgeSection" Grid.Row="5" Header="Reforge preferences" Foreground="#EDF0F7" Margin="0,4,0,4"
+    <Expander x:Name="ItemSection" Grid.Row="5" Header="Highlights and ignored items"
+              Foreground="#EDF0F7" Margin="0,4" HorizontalContentAlignment="Stretch">
+        <ScrollViewer MaxHeight="265" VerticalScrollBarVisibility="Auto"><StackPanel Margin="18">
+          <CheckBox x:Name="Masterwork" Content="Highlight Masterwork-grade gear" Click="SettingsChanged"/>
+          <CheckBox x:Name="Figures" Content="Highlight Shineseeker homestead figures" Click="SettingsChanged"/>
+          <TextBlock Text="Ignored item IDs (comma, space, or newline separated)" Margin="0,18,0,8"/>
+          <TextBox x:Name="IgnoredIds" AcceptsReturn="True" MinHeight="36" MaxHeight="110" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" TextChanged="SettingsChanged" AutomationProperties.Name="Ignored item IDs"/>
+          <ItemsControl x:Name="IgnoredNames" Margin="0,6,0,0">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate><DataTemplate>
+              <Border Background="#222B3A" CornerRadius="4" Padding="7,4" Margin="0,0,6,5">
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Content="&#xD7;" Tag="Ignored" Click="RemoveRule"
+                          Margin="6,0,0,0" Padding="5,0" MinWidth="20" MinHeight="20"
+                          ToolTip="Remove from Ignored" AutomationProperties.Name="{Binding Label, StringFormat='Remove {0} from Ignored'}"/>
+                  <TextBlock Text="{Binding Label}" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="430"/>
+                </DockPanel>
+              </Border>
+            </DataTemplate></ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Button Content="Recently seen items..." Click="OpenRecent" HorizontalAlignment="Left" Margin="0,10,0,0"/>
+          <TextBlock Text="Highlighted item IDs (across all characters)" Margin="0,14,0,8"/>
+          <TextBox x:Name="HighlightedIds" TextWrapping="Wrap" AcceptsReturn="True" MaxHeight="110" VerticalScrollBarVisibility="Auto" TextChanged="SettingsChanged" AutomationProperties.Name="Highlighted item IDs"/>
+          <ItemsControl x:Name="HighlightedNames" Margin="0,6,0,0">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate><DataTemplate>
+              <Border Background="#222B3A" CornerRadius="4" Padding="7,4" Margin="0,0,6,5">
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Content="&#xD7;" Tag="Highlighted" Click="RemoveRule"
+                          Margin="6,0,0,0" Padding="5,0" MinWidth="20" MinHeight="20"
+                          ToolTip="Remove from Highlighted" AutomationProperties.Name="{Binding Label, StringFormat='Remove {0} from Highlighted'}"/>
+                  <TextBlock Text="{Binding Label}" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="430"/>
+                </DockPanel>
+              </Border>
+            </DataTemplate></ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Margin="0,14,0,0" TextWrapping="Wrap" Foreground="#ADB7CB"
+                     Text="Ignore and Highlight in the ground list apply to item types and save immediately. New gear evaluates captured private inventory acquisitions, not floor-item reforges or inferred floor ownership."/>
+        </StackPanel></ScrollViewer>
+    </Expander>
+    <Expander x:Name="ReforgeSection" Grid.Row="6" Header="Reforge preferences" Foreground="#EDF0F7" Margin="0,4,0,4"
               HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
       <Grid Margin="0,8,0,0">
         <Grid.RowDefinitions>
@@ -106,10 +173,7 @@
       <ListBox x:Name="ListTabs" Style="{StaticResource Tabs}" DisplayMemberPath="DisplayLabel" SelectionChanged="ListChanged" AutomationProperties.Name="Equipment sublists"/>
       <TextBox x:Name="Search" Grid.Column="1" TextChanged="SearchChanged" Margin="12,0,0,0" ToolTip="Search reforge name or code" AutomationProperties.Name="Find a reforge"/>
     </Grid>
-    <TabControl x:Name="PreferencesTabs" Grid.Row="2" Background="#171D28" BorderBrush="#485165"
-                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
-      <TabItem Header="Reforge priorities">
-        <Grid Margin="8">
+        <Grid Grid.Row="2" Margin="8">
           <DataGrid x:Name="EffectsGrid" SelectionMode="Single">
             <DataGrid.Columns>
               <DataGridTemplateColumn Header="Reforge" Width="*" MinWidth="200" SortMemberPath="Name">
@@ -136,29 +200,13 @@
             </DataGrid.Columns>
           </DataGrid>
         </Grid>
-      </TabItem>
-      <TabItem Header="Highlights and ignored items">
-        <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="18">
-          <TextBlock Text="Special-item preferences" FontSize="18" Margin="0,0,0,10"/>
-          <CheckBox x:Name="Masterwork" Content="Highlight Masterwork-grade gear" Click="SettingsChanged"/>
-          <CheckBox x:Name="Figures" Content="Highlight Shineseeker homestead figures" Click="SettingsChanged"/>
-          <TextBlock Text="Ignored item IDs (comma, space, or newline separated)" Margin="0,18,0,8"/>
-          <TextBox x:Name="IgnoredIds" AcceptsReturn="True" Height="110" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" TextChanged="SettingsChanged" AutomationProperties.Name="Ignored item IDs"/>
-          <Button Content="Recently seen items..." Click="OpenRecent" HorizontalAlignment="Left" Margin="0,10,0,0"/>
-          <TextBlock Text="Highlighted item IDs (across all characters)" Margin="0,14,0,8"/>
-          <TextBox x:Name="HighlightedIds" TextChanged="SettingsChanged" AutomationProperties.Name="Highlighted item IDs"/>
-          <TextBlock Margin="0,14,0,0" TextWrapping="Wrap" Foreground="#ADB7CB"
-                     Text="Ignore and Highlight in the ground list apply to item types and save immediately. New gear evaluates captured private inventory acquisitions, not floor-item reforges or inferred floor ownership."/>
-        </StackPanel></ScrollViewer>
-      </TabItem>
-    </TabControl>
       </Grid>
     </Expander>
-    <GridSplitter Grid.Row="6" Height="6" HorizontalAlignment="Stretch" VerticalAlignment="Center"
+    <GridSplitter Grid.Row="7" Height="6" HorizontalAlignment="Stretch" VerticalAlignment="Center"
                   Background="#445069" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext"
                   Visibility="{Binding IsExpanded, ElementName=ReforgeSection, Converter={StaticResource ExpandedVisibility}}"
                   ToolTip="Drag to resize reforge preferences" AutomationProperties.Name="Resize reforge preferences"/>
-    <Grid Grid.Row="7" Margin="0,4,0,0">
+    <Grid Grid.Row="8" Margin="0,4,0,0">
       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="8"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
       <ContentControl x:Name="GearHost" Grid.Column="0">
         <TextBlock Text="Connect to Airgetlam to see new gear." Margin="8" TextWrapping="Wrap"/>

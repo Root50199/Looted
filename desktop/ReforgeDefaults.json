@@ -1,0 +1,356 @@
+{
+  "preferences": {
+    "Body": {
+      "shared": {
+        "12": {
+          "importance": 2,
+          "only_score_at_max_rank": false
+        },
+        "2420106": {
+          "importance": 5,
+          "only_score_if_paired": false,
+          "only_score_at_max_rank": true
+        },
+        "2720101": {
+          "importance": 5,
+          "only_score_at_max_rank": false
+        },
+        "2720203": {
+          "importance": 1,
+          "only_score_if_paired": true,
+          "only_score_at_max_rank": false
+        },
+        "2720402": {
+          "importance": 1,
+          "only_score_if_paired": true,
+          "only_score_at_max_rank": false
+        },
+        "3000601": {
+          "importance": 5,
+          "only_score_at_max_rank": true
+        },
+        "5310303": {
+          "importance": 5,
+          "only_score_at_max_rank": true
+        },
+        "7": {
+          "importance": 2,
+          "only_score_at_max_rank": false
+        },
+        "2701201": {
+          "importance": 5,
+          "only_score_at_max_rank": false
+        }
+      }
+    },
+    "Feet": {
+      "shared": {
+        "12": {
+          "importance": 2,
+          "only_score_at_max_rank": false
+        },
+        "2420103": {
+          "importance": 2,
+          "only_score_at_max_rank": true
+        },
+        "2600403": {
+          "importance": 5,
+          "only_score_at_max_rank": false
+        },
+        "7": {
+          "importance": 2,
+          "only_score_at_max_rank": false
+        },
+        "2720601": {
+          "importance": 5,
+          "only_score_at_max_rank": false
+        },
+        "3500707": {
+          "importance": 1,
+          "only_score_at_max_rank": false
+        },
+        "2700902": {
+          "importance": 5,
+          "only_score_at_max_rank": false
+        },
+        "5310605": {
+          "importance": 1,
+          "only_score_at_max_rank": false
+        },
+        "5310305": {
+          "importance": 1,
+          "only_score_at_max_rank": false
+        }
+      }
+    },
+    "Hands": {
+      "shared": {
+        "12": {
+          "importance": 2,
+          "only_score_at_max_rank": false
+        },
+        "2100201": {
+          "importance": 2,
+          "only_score_at_max_rank": true
+        },
+        "2201102": {
+          "importance": 1,
+          "only_score_if_paired": true,
+          "only_score_at_max_rank": false
+        },
+        "2420104": {
+          "importance": 5,
+          "only_score_if_paired": false,
+          "only_score_at_max_rank": true
+        },
+        "2701009": {
+          "importance": 5,
+          "only_score_at_max_rank": false
+        },
+        "2720102": {
+          "importance": 5,
+          "only_score_at_max_rank": false
+        },
+        "2720201": {
+          "importance": 2,
+          "only_score_if_paired": true,
+          "only_score_at_max_rank": false
+        },
+        "3030204": {
+          "importance": 5,
+          "only_score_at_max_rank": false
+        },
+        "3046401": {
+          "importance": 0,
+          "only_score_if_paired": false,
+          "only_score_at_max_rank": false
+        },
+        "3501002": {
+          "importance": 2,
+          "only_score_at_max_rank": true
+        },
+        "5310406": {
+          "importance": 0,
+          "only_score_if_paired": false,
+          "only_score_at_max_rank": false
+        },
+        "7": {
+          "importance": 2,
+          "only_score_at_max_rank": false
+        },
+        "5310208": {
+          "importance": 0,
+          "only_score_at_max_rank": false
+        },
+        "2600704": {
+          "importance": 1,
+          "only_score_at_max_rank": false
+        },
+        "2600602": {
+          "importance": 1,
+          "only_score_at_max_rank": false
+        }
+      }
+    },
+    "Head": {
+      "shared": {
+        "12": {
+          "importance": 2,
+          "only_score_at_max_rank": false
+        },
+        "2720304": {
+          "importance": 5,
+          "only_score_at_max_rank": true
+        },
+        "2720501": {
+          "importance": 5,
+          "only_score_at_max_rank": false
+        },
+        "3001601": {
+          "importance": 5,
+          "only_score_at_max_rank": false
+        },
+        "3001701": {
+          "importance": 4,
+          "only_score_at_max_rank": false
+        },
+        "3001801": {
+          "importance": 5,
+          "only_score_at_max_rank": false
+        },
+        "4500102": {
+          "importance": 5,
+          "only_score_at_max_rank": false
+        },
+        "5440202": {
+          "importance": 3,
+          "only_score_at_max_rank": true
+        },
+        "7": {
+          "importance": 2,
+          "only_score_at_max_rank": false
+        },
+        "1": {
+          "importance": 0,
+          "only_score_at_max_rank": false
+        },
+        "2600603": {
+          "importance": 1,
+          "only_score_at_max_rank": true
+        }
+      }
+    },
+    "Main Hand": {
+      "equipment:Chainblade": {
+        "2700203": {
+          "importance": 4,
+          "only_score_at_max_rank": false
+        }
+      },
+      "equipment:Cylinder": {
+        "3501001": {
+          "importance": 1,
+          "only_score_at_max_rank": true
+        }
+      },
+      "equipment:HealingWand": {
+        "1004": {
+          "importance": 2,
+          "only_score_if_paired": true,
+          "only_score_at_max_rank": false
+        },
+        "3000801": {
+          "importance": 2,
+          "only_score_if_paired": true,
+          "only_score_at_max_rank": false
+        }
+      },
+      "equipment:Scythe": {
+        "15": {
+          "importance": 4,
+          "only_score_if_paired": true,
+          "only_score_at_max_rank": false
+        },
+        "2720303": {
+          "importance": 1,
+          "only_score_if_paired": true,
+          "only_score_at_max_rank": false
+        },
+        "2720701": {
+          "importance": 2,
+          "only_score_if_paired": true,
+          "only_score_at_max_rank": false
+        }
+      },
+      "equipment:Shuriken": {
+        "2600403": {
+          "importance": 2,
+          "only_score_if_paired": true,
+          "only_score_at_max_rank": false
+        },
+        "2600505": {
+          "importance": 5,
+          "only_score_at_max_rank": true
+        },
+        "2600704": {
+          "importance": 2,
+          "only_score_if_paired": true,
+          "only_score_at_max_rank": false
+        }
+      },
+      "equipment:Staff": {
+        "1004": {
+          "importance": 1,
+          "only_score_if_paired": true,
+          "only_score_at_max_rank": false
+        },
+        "15": {
+          "importance": 5,
+          "only_score_at_max_rank": false
+        },
+        "3010202": {
+          "importance": 1,
+          "only_score_if_paired": true,
+          "only_score_at_max_rank": false
+        },
+        "3020202": {
+          "importance": 1,
+          "only_score_if_paired": true,
+          "only_score_at_max_rank": false
+        },
+        "4000102": {
+          "importance": 0,
+          "only_score_if_paired": false,
+          "only_score_at_max_rank": false
+        },
+        "4401301": {
+          "importance": 0,
+          "only_score_if_paired": false,
+          "only_score_at_max_rank": false
+        }
+      },
+      "shared": {
+        "7": {
+          "importance": 2,
+          "only_score_at_max_rank": false
+        }
+      }
+    },
+    "Off-Hand": {
+      "equipment:Orb": {
+        "15": {
+          "importance": 5,
+          "only_score_at_max_rank": false
+        }
+      },
+      "equipment:Shield": {
+        "1006": {
+          "importance": 2,
+          "only_score_if_paired": true,
+          "only_score_at_max_rank": false
+        },
+        "1007": {
+          "importance": 1,
+          "only_score_if_paired": true,
+          "only_score_at_max_rank": false
+        },
+        "1008": {
+          "importance": 2,
+          "only_score_if_paired": true,
+          "only_score_at_max_rank": false
+        },
+        "12": {
+          "importance": 5,
+          "only_score_if_paired": false,
+          "only_score_at_max_rank": true
+        },
+        "2000104": {
+          "importance": 0,
+          "only_score_if_paired": false,
+          "only_score_at_max_rank": false
+        },
+        "4000105": {
+          "importance": 0,
+          "only_score_if_paired": false,
+          "only_score_at_max_rank": false
+        },
+        "4301102": {
+          "importance": 0,
+          "only_score_if_paired": false,
+          "only_score_at_max_rank": false
+        },
+        "4401103": {
+          "importance": 0,
+          "only_score_if_paired": false,
+          "only_score_at_max_rank": false
+        }
+      },
+      "shared": {
+        "7": {
+          "importance": 2,
+          "only_score_at_max_rank": false
+        }
+      }
+    }
+  }
+}

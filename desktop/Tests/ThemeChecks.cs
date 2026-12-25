@@ -12,11 +12,12 @@ internal static class ThemeChecks
     [STAThread]
     private static void Main()
     {
-        var app = new App();
+        var app = new App { ResourcesOnly = true };
         app.InitializeComponent();
         app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
         using var api = new AirgetlamClient();
-        var main = new MainWindow(new SettingsStore(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "looted-theme-unused.json")), new Settings());
+        var scratch = System.IO.Directory.CreateTempSubdirectory("looted-theme-");
+        var main = new MainWindow(new SettingsStore(System.IO.Path.Combine(scratch.FullName, "settings.json")), new Settings());
         var actions = new List<(uint Id, bool Highlight)>();
         var floorIgnored = new List<uint> { 200 };
         var loot = new LootView(api, new Uri("http://localhost:8318"), () => floorIgnored, () => [200],
@@ -59,7 +60,9 @@ internal static class ThemeChecks
                         new() { Type = 7, ReforgeId = 2, ReforgeLevel = 10 }]
                 }, SettingsStore.JsonOptions)
             });
-        var gear = new ItemView(monitor, settings, () => catalog, (_, _) => true, true);
+        var gearStore = new SettingsStore(System.IO.Path.Combine(scratch.FullName, "gear-ignore.json"));
+        var gear = new ItemView(monitor, settings, () => catalog, (_, _) => throw new Exception("Type rule changed"),
+            true, () => { gearStore.Save(settings); return true; });
         var recent = new ItemView(monitor, settings, () => catalog, (_, _) => true, false);
         try
         {
@@ -155,16 +158,9 @@ internal static class ThemeChecks
                     tabs.Background is SolidColorBrush { Color.R: < 50 },
                     "Keyed slot/sublist styles must retain the base dark surface and readable foreground.");
             }
-            var group = (TabControl)main.FindName("PreferencesTabs");
-            var priorities = (TabItem)group.Items[0];
-            var highlights = (TabItem)group.Items[1];
-            foreach (var tab in new[] { priorities, highlights })
-            {
-                tab.ApplyTemplate();
-                Check(tab.Template.FindName("Header", tab) is Border { Background: SolidColorBrush { Color.R: < 100 } } &&
-                    tab.Foreground is SolidColorBrush { Color.R: > 200 },
-                    "Selected and unselected section tabs must use dark headers with light text.");
-            }
+            foreach (var section in new[] { "ReforgeSection", "ItemSection" })
+                Check(main.FindName(section) is Expander { Foreground: SolidColorBrush { Color.R: > 200 } },
+                    "Preference sections must have readable headers.");
             var gearGrid = (DataGrid)gear.FindName("ItemsGrid");
             var recentGrid = (DataGrid)recent.FindName("ItemsGrid");
             Check(gearGrid.Columns.Single(c => Equals(c.Header, "Score")).Visibility == Visibility.Visible &&
@@ -173,6 +169,35 @@ internal static class ThemeChecks
             Check(gearGrid.Items.OfType<ItemDisplayRow>().Single() is { Score: 4, Character: "Test character", IsHighlighted: true } &&
                 recentGrid.Items.OfType<ItemDisplayRow>().Single().ItemId == 100,
                 "The actual popouts bind scored acquisitions and recent item choices.");
+            var ignore = typeof(ItemView).GetMethod("IgnoreClicked",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+            void TogglePiece() => ignore.Invoke(gear, [new Button { DataContext = gearGrid.Items[0] }, new RoutedEventArgs()]);
+            TogglePiece();
+            Check(gearGrid.Items.Count == 0 && gearStore.Load().IgnoredGearEntities.SetEquals(["9007199254740993"]) &&
+                settings.IgnoredItemIds.Count == 0, "Gear ignore saves the exact entity without a type rule.");
+            var sameOwner = new CaptureClient { Id = "capture", CharacterId = "123", Name = "Test character" };
+            monitor.Items.ObserveItem(sameOwner, new ObservationEvent {
+                Kind = "packet", Direction = "inbound", Schema = "ItemNew", Acquisition = "ground_pickup",
+                Status = "decoded", ObservedAt = DateTimeOffset.UtcNow,
+                Data = JsonSerializer.SerializeToElement(new PrivateItem {
+                    EntityId = "9007199254740994", OwnerId = "123",
+                    Info = new() { ItemId = 100, ItemName = "Test helm", ReforgeEquipment = ["Helm"] }
+                }, SettingsStore.JsonOptions)
+            });
+            gear.Refresh();
+            Check(gearGrid.Items.OfType<ItemDisplayRow>().Single().EntityId == "9007199254740994",
+                "A second copy of the same helm stays visible.");
+            monitor.Items.ObserveItem(sameOwner, new ObservationEvent {
+                Kind = "packet", Direction = "inbound", Schema = "ItemRemove", Status = "decoded",
+                ObservedAt = DateTimeOffset.UtcNow,
+                Data = JsonSerializer.SerializeToElement(new { entity_id = "123", item_entity_id = "9007199254740994" })
+            });
+            var showIgnored = (CheckBox)gear.FindName("ShowIgnored");
+            showIgnored.IsChecked = true;
+            Check(gearGrid.Items.OfType<ItemDisplayRow>().Single().IsIgnored, "Ignored gear can be shown again.");
+            TogglePiece();
+            showIgnored.IsChecked = false;
+            Check(gearGrid.Items.Count == 1 && gearStore.Load().IgnoredGearEntities.Count == 0, "Unignore persists.");
             settings.IgnoredItemIds.Add(100);
             gear.Refresh();
             recent.Refresh();
@@ -275,12 +300,24 @@ internal static class ThemeChecks
             floorContent.Measure(floorAvailable);
             floorContent.Arrange(new Rect(floorAvailable));
             floorContent.UpdateLayout();
+            Check(Grid.GetRow(chestPanel) == 0 && Grid.GetRow(chestSplitter) == 1, "Chests lead the ground loot pane.");
+            var alert = new ChestPauseAlert();
+            bool Tick(long ms, int a, int b) => alert.Update(new() { ["a"] = (a, (ulong)(2-a)), ["b"] = (b, (ulong)(2-b)) }, ms);
+            Check(!alert.Update(new() { ["a"] = (5, 0) }, 0) &&
+                !alert.Update(new() { ["a"] = (2, 0) }, 100) &&
+                !alert.Update(new() { ["a"] = (2, 0) }, 11000),
+                "Losing sight of unopened chests never starts a reminder.");
+            Check(!Tick(12000, 2, 2) && !Tick(15000, 2, 2) && !Tick(16000, 1, 2) &&
+                !Tick(25000, 1, 1) && !Tick(34999, 1, 1) && Tick(35000, 1, 1) &&
+                !Tick(36000, 1, 1) && !Tick(37000, 0, 1) && Tick(47000, 0, 1) &&
+                !Tick(48000, 0, 0) && !alert.Visible && !Tick(59000, 2, 2),
+                "Chest reminder waits for an opening, resets across clients and fires once per pause.");
             double oldHeight = chestRow.ActualHeight;
             chestSplitter.RaiseEvent(new System.Windows.Controls.Primitives.DragStartedEventArgs(0, 0)
                 { RoutedEvent = System.Windows.Controls.Primitives.Thumb.DragStartedEvent });
-            chestSplitter.RaiseEvent(new System.Windows.Controls.Primitives.DragDeltaEventArgs(0, -70)
+            chestSplitter.RaiseEvent(new System.Windows.Controls.Primitives.DragDeltaEventArgs(0, 70)
                 { RoutedEvent = System.Windows.Controls.Primitives.Thumb.DragDeltaEvent });
-            chestSplitter.RaiseEvent(new System.Windows.Controls.Primitives.DragCompletedEventArgs(0, -70, false)
+            chestSplitter.RaiseEvent(new System.Windows.Controls.Primitives.DragCompletedEventArgs(0, 70, false)
                 { RoutedEvent = System.Windows.Controls.Primitives.Thumb.DragCompletedEvent });
             floorContent.UpdateLayout();
             Check(chestRow.ActualHeight > oldHeight + 50 && chestList.Items.Count == 10,
@@ -341,6 +378,7 @@ internal static class ThemeChecks
             gear.Dispose();
             recent.Dispose();
             app.Shutdown();
+            scratch.Delete(true);
         }
     }
 
@@ -377,12 +415,24 @@ internal static class ThemeChecks
             double collapsedHeight = gearHost.ActualHeight;
             expander.IsExpanded = true;
             window.UpdateLayout();
-            Check(gearHost.ActualHeight < collapsedHeight && ((TabControl)window.FindName("PreferencesTabs")).Items.Count == 2,
-                "Expanding preferences exposes both tabs and uses space from the live lists.");
+            Check(gearHost.ActualHeight < collapsedHeight && !((Expander)window.FindName("ItemSection")).IsExpanded,
+                "Reforge preferences expand independently of highlights.");
             double prioritiesHeight = ((DataGrid)window.FindName("EffectsGrid")).ActualHeight;
             Check(prioritiesHeight >= 150 && gearHost.ActualHeight >= 100,
                 $"Expanded priorities and live lists need room (priorities {prioritiesHeight}, lists {gearHost.ActualHeight}, pane {expander.ActualHeight}).");
-            expander.IsExpanded = false;
+            var items = (Expander)window.FindName("ItemSection");
+            items.IsExpanded = true;
+            window.UpdateLayout();
+            Check(!expander.IsExpanded && ((CheckBox)window.FindName("Masterwork")).IsVisible, "Highlights open outside reforge preferences.");
+            items.IsExpanded = false;
+            var gear = (Button)window.FindName("ConnectionGear");
+            var connection = (Grid)window.FindName("ConnectionSettings");
+            var status = (TextBlock)window.FindName("ConnectionStatus");
+            Check(!connection.IsVisible && !status.IsVisible && ((FrameworkElement)window.FindName("ConnectionDot")).IsVisible, "Only the connection dot starts visible.");
+            gear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            window.UpdateLayout();
+            Check(connection.IsVisible && status.IsVisible, "Gear opens connection settings.");
+            gear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             window.UpdateLayout();
             Check(gearHost.ActualHeight >= collapsedHeight - 1, "Collapsing preferences returns space to both live lists.");
             window.Close();
@@ -497,17 +547,17 @@ internal static class ThemeChecks
         monitor.Changed += () =>
         {
             if (monitor.Summary.Contains("differs from", StringComparison.Ordinal) ||
-                monitor.Items.Recent.Any(r => r.ItemId == 100))
+                monitor.Items.Recent.Any(r => r.ItemId == 101))
                 processed.TrySetResult();
         };
         try
         {
             monitor.Start();
             await processed.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            Check(monitor.Summary.Contains("differs from", StringComparison.Ordinal) &&
-                monitor.Items.InventoryWarnings.Count > 0 &&
-                !monitor.Items.Recent.Any(r => r.ItemId == 100),
-                "Another owner's item must not change the client identity or enter its comparison inventory.");
+            Check(!monitor.Summary.Contains("differs from", StringComparison.Ordinal) &&
+                monitor.Items.InventoryWarnings.Count == 0 &&
+                !monitor.Items.Recent.Any(r => r.ItemId == 100) && monitor.Items.Recent.Any(r => r.ItemId == 101),
+                "A drop trade must keep the stream open for the next local item without importing foreign gear.");
         }
         finally { await monitor.StopAsync(); }
     }
@@ -684,6 +734,7 @@ internal static class ThemeChecks
                     entries.Add(Trade("TradeComplete", new { entity_id = "123" }));
                 }
                 if (!idle) entries.AddRange([Item("0", 200), Item(foreignOwner ?? "123", 100)]);
+                if (!idle && foreignOwner != null) entries.Add(Item("123", 101));
                 ObservationEvent Trade(string schema, object data) => new()
                 {
                     Version = 2, ClientId = "capture", Kind = "packet", Direction = "inbound",

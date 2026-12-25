@@ -47,6 +47,24 @@ public partial class LootView : UserControl, IDisposable
         goneTimer.Tick += (_, _) => Render();
     }
 
+    private readonly ChestPauseAlert chestAlert = new();
+
+    private void ObserveChests()
+    {
+        var counts = new Dictionary<string, (int Left, ulong Steps)>();
+        foreach (var snapshot in snapshots)
+        {
+            if (snapshot.Error.Length != 0 || snapshot.State is not
+                { UnavailableReason: "", ShineseekerChests: { Active: true, Unknown: 0 } chest }) continue;
+            counts[snapshot.Client.Id] = (chest.Unopened, chest.OpenSteps);
+        }
+        if (chestAlert.Update(counts, Environment.TickCount64))
+            System.Media.SystemSounds.Exclamation.Play();
+        ChestReminder.Visibility = chestAlert.Visible ? Visibility.Visible : Visibility.Collapsed;
+        if (chestAlert.Visible)
+            ChestReminder.Text = $"Unopened chests remaining across all characters: {counts.Values.Sum(c => c.Left)}";
+    }
+
     private async void ViewLoaded(object sender, RoutedEventArgs e)
     {
         if (started || lifetime.IsCancellationRequested) return;
@@ -57,7 +75,8 @@ public partial class LootView : UserControl, IDisposable
             {
                 try
                 {
-                    snapshots = await airgetlam.LootAsync(Origin, lifetime.Token);
+                    snapshots = ObservationMonitor.CharacterSnapshots(await airgetlam.LootAsync(Origin, lifetime.Token));
+                    ObserveChests();
                     string selected = (ClientFilter.SelectedItem as ClientChoice)?.Id ?? "";
                     updating = true;
                     var choices = new[] { new ClientChoice("", "All characters") }
@@ -75,6 +94,7 @@ public partial class LootView : UserControl, IDisposable
                     ex is OperationCanceledException && !lifetime.IsCancellationRequested)
                 {
                     snapshots = [];
+                    ObserveChests();
                     lastObserved = [];
                     goneRows.Clear();
                     Render();
@@ -192,7 +212,7 @@ public partial class LootView : UserControl, IDisposable
         if (ItemsGrid.ItemsSource is not IReadOnlyList<GroundRow> previous || !previous.SequenceEqual(displayed))
             ItemsGrid.ItemsSource = displayed;
         LootStatus.Text = snapshots.Count == 0 ? "No capture clients detected. Start capture in Airgetlam."
-            : $"{condensed.Count} observed items / {snapshots.Count} clients / Updated {DateTime.Now:T}";
+            : $"{condensed.Count} observed items / {snapshots.Count} clients / Updated {DateTime.Now:MM/dd/yy h:mm:ss tt}";
         if (warnings.Count > 0) LootStatus.Text += "\n" + string.Join("\n", warnings);
         LootStatus.Foreground = warnings.Count > 0 ? Brushes.LightSalmon : Brushes.LightGreen;
     }

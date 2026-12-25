@@ -40,7 +40,7 @@ public sealed class ObservationMonitor(AirgetlamClient api, Uri origin)
                 try
                 {
                     var observed = await api.LootAsync(origin, lifetime.Token);
-                    Ground = observed.Where(snapshot => HasCharacter(snapshot.Client.CharacterId)).ToArray();
+                    Ground = CharacterSnapshots(observed);
                     var ids = Ground.Select(s => s.Client.Id).ToHashSet();
                     foreach (string removed in feeds.Keys.Where(id => !ids.Contains(id)).ToArray())
                     {
@@ -74,7 +74,7 @@ public sealed class ObservationMonitor(AirgetlamClient api, Uri origin)
                             feeds[snapshot.Client.Id] = (stop, WatchAsync(snapshot.Client.Id, stop.Token));
                         }
                     }
-                    Status = Ground.Count == 0 ? "No characters currently detected." : $"Tracking {Ground.Count} clients. Updated {DateTime.Now:T}.";
+                    Status = Ground.Count == 0 ? "No characters currently detected." : $"Tracking {Ground.Count} clients. Updated {DateTime.Now:MM/dd/yy h:mm:ss tt}.";
                     var warnings = Ground.Select(s => s.Error.Length > 0 ? $"{s.Client.Label}: {s.Error}"
                         : s.State?.UnavailableReason is { Length: > 0 } reason ? $"{s.Client.Label}: {reason}" : "")
                         .Where(s => s.Length > 0);
@@ -174,13 +174,19 @@ public sealed class ObservationMonitor(AirgetlamClient api, Uri origin)
                                 if (item.OwnerId is not ("" or "0") && item.OwnerClass is "" or "character" &&
                                     client.CharacterId != item.OwnerId)
                                 {
-                                    // The trade stream announces the other side's item before the local inventory update.
-                                    if (entry.Acquisition.Length == 0 && trade == (client.CharacterId, item.OwnerId, entry.Session))
+                                    // Drops can announce another character's item on this stream.
+                                    // Only Airgetlam's inventory can confirm a character switch.
+                                    bool foreignObservation = entry.Direction == "inbound" && entry.Unread == 0 &&
+                                        entry.Acquisition.Length == 0 && ulong.TryParse(item.OwnerId, out ulong ownerId) && ownerId != 0;
+                                    if (foreignObservation && (trade == (client.CharacterId, item.OwnerId, entry.Session) ||
+                                        clients.Values.Any(other => other.Id != id && other.CharacterId == item.OwnerId)))
                                         continue;
                                     trade = null;
-                                    Items.InvalidateInventory(id, "Item owner changed; refreshing Airgetlam's inventory baseline.");
+                                    string previousOwner = client.CharacterId;
                                     await RefreshInventoryAsync(id, token);
                                     client = clients[id];
+                                    if (foreignObservation && client.CharacterId == previousOwner)
+                                        continue;
                                 }
                                 if (string.IsNullOrEmpty(client.Name) && !string.IsNullOrEmpty(client.CharacterId))
                                     client.Name = await api.CharacterNameAsync(origin, client.CharacterId, token);
@@ -203,6 +209,9 @@ public sealed class ObservationMonitor(AirgetlamClient api, Uri origin)
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
+
+    internal static ClientLoot[] CharacterSnapshots(IEnumerable<ClientLoot> observed) =>
+        observed.Where(snapshot => HasCharacter(snapshot.Client.CharacterId)).ToArray();
 
     private static bool HasCharacter(string? id) => !string.IsNullOrEmpty(id) && id != "0";
 

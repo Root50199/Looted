@@ -7,11 +7,13 @@ namespace Looted;
 
 public partial class App : Application
 {
+    public bool ResourcesOnly { get; init; }
     private SingleInstance? instance;
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (ResourcesOnly) return;
         CompanionErrorTrace.Attach(this);
         try
         {

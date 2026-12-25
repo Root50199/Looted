@@ -5,7 +5,7 @@ Compare new Mabinogi gear with items you already own. Looted highlights useful r
 ## Get started
 
 1. Start Airgetlam capture and open **Looted.exe**. Launch through Nuadha to use its selected server, or connect directly to your Airgetlam viewer.
-2. Choose the characters to track and set your preferred reforges for each equipment slot.
+2. Choose the characters to track. New installs include starter reforge priorities you can change under **Reforge preferences**. Updates keep your saved choices.
 3. Review new gear as it appears. Check the item details before discarding anything.
 
 Comparisons depend on the inventories Airgetlam has observed. A missing item may simply be unseen.

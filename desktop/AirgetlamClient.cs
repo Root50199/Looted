@@ -35,6 +35,13 @@ public sealed class AirgetlamClient : IDisposable
             ?? throw new InvalidDataException("Airgetlam returned an empty JSON object.");
     }
 
+    public async Task<string?> ItemNameAsync(Uri origin, uint id, CancellationToken token)
+    {
+        var data = await GetAsync<JsonElement>(origin, $"/api/v2/catalog/items/{id}", token).ConfigureAwait(false);
+        return data.ValueKind == JsonValueKind.Object && data.TryGetProperty("name", out var name)
+            && name.ValueKind == JsonValueKind.String ? name.GetString() : null;
+    }
+
     public async Task<ReforgeCatalog> CatalogAsync(Uri origin, CancellationToken token)
     {
         var catalog = await GetAsync<ReforgeCatalog>(origin, "/api/v2/catalog/reforges", token).ConfigureAwait(false);

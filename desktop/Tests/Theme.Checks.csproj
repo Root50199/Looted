@@ -11,5 +11,6 @@
   <ItemGroup>
     <ProjectReference Include="..\Looted.csproj" />
     <Compile Include="ThemeChecks.cs" />
+    <Compile Include="../ChestPauseAlert.cs" />
   </ItemGroup>
 </Project>

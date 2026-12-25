@@ -4,6 +4,33 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
+if (args.Contains("--check-locked"))
+{
+    using var service = new AirgetlamClient();
+    var origin = new Uri("http://127.0.0.1:18317");
+    var tracking = new ItemTracking();
+    var preferences = new SettingsStore(SettingsStore.DefaultPath()).Load();
+    var catalog = await service.CatalogAsync(origin, default);
+    var lockedItems = new HashSet<(string,string)>();
+    int scanned = 0;
+    foreach (var snapshot in await service.LootAsync(origin, default))
+    {
+        var inventory = await service.InventoryAsync(origin,snapshot.Client.Id,default);
+        if (string.IsNullOrEmpty(inventory.CharacterId)) continue;
+        var identity = await service.CharacterIdentityAsync(origin,inventory.CharacterId,default);
+        tracking.ApplyInventory(snapshot.Client,inventory,identity.Race);
+        foreach (var part in inventory.Items.Where(i => i.DungeonLoot is {Locked:true}))
+            lockedItems.Add((part.OwnerId,part.EntityId));
+        if (inventory.Complete) scanned++;
+    }
+    var watch = System.Diagnostics.Stopwatch.StartNew();
+    var results = tracking.Evaluate(preferences,catalog,out var issues);
+    Console.WriteLine($"Complete {scanned}, locked {lockedItems.Count}, red {results.Count(r=>r.IsDiscard)}, locked red {results.Count(r=>r.IsDiscard && lockedItems.Contains((r.CharacterId,r.EntityId)))}, locked gold {results.Count(r=>r.IsHighlighted && lockedItems.Contains((r.CharacterId,r.EntityId)))}, errors {issues.Distinct().Count()}, ms {watch.ElapsedMilliseconds}");
+    foreach (var msg in issues.Distinct().Take(5)) Console.WriteLine(msg);
+    foreach (var r in results.Where(r=>r.IsDiscard).Take(4)) Console.WriteLine($"{r.Character} {r.Name} {r.Profile}");
+    return;
+}
+
 int checks = 0;
 void Check(bool condition, string message)
 {
@@ -18,6 +45,15 @@ void Invalid(Action action, string message)
     Check(rejected, message);
 }
 
+using (var names = new AirgetlamClient(new FixtureHandler(request =>
+    request.RequestUri?.AbsolutePath == "/api/v2/catalog/items/85254"
+        ? """{"name":"Briogh Crystals of Challenge"}""" : "{}")))
+{
+    var origin = new Uri("http://localhost:8318");
+    Check(await names.ItemNameAsync(origin, 85254, default) == "Briogh Crystals of Challenge", "Rule item name");
+    Check(await names.ItemNameAsync(origin, 1, default) == null, "Old catalog without names");
+}
+
 string scratch = Path.Combine(Path.GetTempPath(), $"looted-native-checks-{Guid.NewGuid():N}");
 Directory.CreateDirectory(scratch);
 try
@@ -29,6 +65,14 @@ try
          "Body":{"shared":{"12":{"importance":2,"only_score_at_max_rank":true}}}},
          "ignored_item_ids":[1002,1001],"highlights":{"masterwork":false,"figures":true}}
         """;
+    var freshStore = new SettingsStore(path);
+    var fresh = freshStore.Load();
+    Check(fresh.Preferences["Main Hand"]["equipment:Staff"].Count == 6 &&
+        fresh.IgnoredGearEntities.Count == 0 && fresh.HighlightedItemIds.Count == 0 &&
+        fresh.IgnoredItemIds.Count == 0, "Only reforge priorities are seeded.");
+    fresh.Preferences.Clear();
+    freshStore.Save(fresh);
+    Check(freshStore.Load().Preferences.Count == 0, "An intentionally cleared profile stays empty.");
     File.WriteAllText(path, legacy);
     var store = new SettingsStore(path);
     var settings = store.Load();
@@ -198,7 +242,7 @@ try
     Check(zeroOrbs.OrbRows().Single() is { Tradable: "0", Untradable: "0", HasTradableOrbs: false, Status.Length: > 0 },
         "Retained counts display without tildes and keep their verification status.");
     Check(sampleOrbs.OrbRows().Single().HasTradableOrbs, "Positive tradable counts are eligible to flash.");
-    Check(sampleOrbs.OrbRows().Single() is { Used: "?", UsageStatus.Length: > 0 },
+    Check(sampleOrbs.OrbRows().Single() is { Used: "N/A", UsageStatus.Length: > 0 },
         "Missing producer support does not look like zero lifetime use.");
     sampleOrbs.ApplyInventory(characterA, new InventorySnapshot
     {
@@ -209,7 +253,7 @@ try
         ShineseekerOrbUsage = new() { Total = 54, UnknownEntries = 1, Since = orbTime,
             Reason = "Observed history only." }
     });
-    Check(sampleOrbs.OrbRows().Single() is { Used: "54+", Tradable: "1", Untradable: "12" } &&
+    Check(sampleOrbs.OrbRows().Single() is { Used: "54", Tradable: "1", Untradable: "12" } &&
         sampleOrbs.OrbRows().Single().Details.Contains("1 entries have unverified"),
         "Observed use totals and excluded uncertain entries remain separate from carried orbs.");
     var rememberedOrbs = new ItemTracking();
@@ -244,6 +288,13 @@ try
         ShineseekerOrbUsage = new() { AsOf = orbTime, Total = 6, Reason = "Older response." } }]);
     Check(restoredOrbs.OrbUseRows().Single(r => r.CharacterId == characterA.CharacterId).Used == "7",
         "An older asynchronous history response cannot roll back a character's newer total.");
+    var firstDay = new DateOnly(2026, 12, 7);
+    var combined = new ItemTracking(new() { [characterA.CharacterId] = new(firstDay, 20) });
+    combined.ApplyOrbHistory(savedOrbHistory);
+    combined.ApplyOrbHistory(savedOrbHistory);
+    Check(combined.OrbUseRows().Single(r=>r.CharacterId==characterA.CharacterId).Used=="27" &&
+        combined.OrbSummary(firstDay.AddDays(1)).Contains(14.5m.ToString("N2")),
+        "One correction survives repeated refreshes and daily average uses the combined 29 over two days.");
     var orbAmount = new ObservationEvent { Kind = "packet", Direction = "inbound", Schema = "ItemAmount",
         Status = "decoded", ObservedAt = orbTime.AddSeconds(1),
         Data = JsonSerializer.SerializeToElement(new ItemAmount { EntityId = characterA.CharacterId, ItemEntityId = "11", Amount = 1 }, SettingsStore.JsonOptions) };
@@ -551,6 +602,21 @@ try
     Check(pairedBootRows.Count == 2 && pairedBootRows.All(row => row.IsHighlighted && row.Profile.Contains("Inherit Max MP")),
         "A qualifying second roll enables inheritance of the donor's Max MP on its exact counterpart.");
 
+    bootsSettings.Preferences["Feet"]["shared"][3500707].OnlyScoreAtMaxRank = false;
+    windPickup.DungeonLoot = new() { Locked = true };
+    SeedBoots(characterA, 10001, mpDonor, hpPickup, windPickup);
+    Check(inheritanceTracking.Evaluate(bootsSettings, bootsCatalog, out _).Single(r => r.IsHighlighted).EntityId == "921",
+        "A better wrong-gender roll cannot make the best wearable locked pair disposable.");
+    var spare = PrivateOf(Boots(characterA, "923", 2400618, (3500707, 15)));
+    spare.DungeonLoot = new() { Locked = true };
+    SeedBoots(characterA, 10001, mpDonor, hpPickup, windPickup, spare);
+    Check(inheritanceTracking.Evaluate(bootsSettings, bootsCatalog, out _).Single(r => r.IsHighlighted).EntityId == "921",
+        "Tied best wearable pairs stay protected.");
+    spare.Upgrades[0].ReforgeLevel = 16;
+    SeedBoots(characterA, 10001, mpDonor, hpPickup, windPickup, spare);
+    Check(inheritanceTracking.Evaluate(bootsSettings, bootsCatalog, out _).Any(r => r.EntityId == "922" && r.IsHighlighted),
+        "A strictly better retained wearable pair frees the weaker one for inheritance.");
+
     var hatCatalog = new ReforgeCatalog
     {
         Equipment = [new() { Code = "Headgear", FeatureEnabled = true }],
@@ -580,6 +646,29 @@ try
         { EntityId: "918", IsHighlighted: true, Profile: "Inherit Tracked hat reforge 20/20", Lines: "" },
         "Alex's Refined Bohemian Hats match despite distinct worn models and icons.");
 
+    var lockedHat = BohemianHat("919", 2110267, true);
+    SeedBoots(characterA, 9001, maleHat, lockedHat);
+    Check(inheritanceTracking.Evaluate(hatSettings, hatCatalog, out _).Single() is
+        { EntityId: "919", IsHighlighted: true, IsDiscard: false },
+        "A locked wearable inheritance target stays highlighted.");
+
+    lockedHat.Upgrades = [new() { Type = 7, ReforgeId = 4500102, ReforgeLevel = 5 }];
+    var improvedHat = BohemianHat("920", 2110267, false);
+    improvedHat.Upgrades = [new() { Type = 7, ReforgeId = 4500102, ReforgeLevel = 10 }];
+    SeedBoots(characterA, 9001, maleHat, lockedHat, improvedHat);
+    Check(inheritanceTracking.Evaluate(hatSettings, hatCatalog, out _).Single(r => r.EntityId == "919")
+        is { IsHighlighted: true, IsDiscard: false }, "Inheritance takes precedence over replacement.");
+    SeedBoots(characterA, 9001, lockedHat, improvedHat);
+    Check(inheritanceTracking.Evaluate(hatSettings, hatCatalog, out _).Single(r => r.EntityId == "919")
+        is { IsHighlighted: false, IsDiscard: true }, "Removing the donor lets the replaced hat turn red.");
+    improvedHat.DungeonLoot = new() { Locked = true };
+    SeedBoots(characterA, 9001, lockedHat, improvedHat);
+    Check(inheritanceTracking.Evaluate(hatSettings, hatCatalog, out _).Single() is { EntityId: "919", IsDiscard: true },
+        "Keeping the replacement does not hide the superseded piece.");
+    SeedBoots(characterA, 9001, lockedHat);
+    Check(inheritanceTracking.Evaluate(hatSettings, hatCatalog, out _).Count == 0,
+        "Removing the replacement clears its discard recommendation.");
+
     var comparison = new ItemTracking();
     SeedInventory(comparison, characterA, PrivateOf(ComparisonItem(characterA, "200", (1013, 20))));
     SeedInventory(comparison, characterB);
@@ -593,7 +682,9 @@ try
         "An equal owned line suppresses a pickup even when the owned item was not newly acquired.");
     comparison.ObserveItem(characterA, ComparisonItem(characterA, "203", (1013, 21)));
     comparison.ObserveItem(characterB, ComparisonItem(characterB, "204", (1013, 20)));
-    Check(comparison.Evaluate(comparisonSettings, comparisonCatalog, out _).Select(r => r.EntityId).Order()
+    var improvements = comparison.Evaluate(comparisonSettings, comparisonCatalog, out _);
+    Check(improvements.Any(r => r.EntityId == "200" && r.IsDiscard), "The old inferior piece is marked for discard.");
+    Check(improvements.Where(r => !r.IsDiscard).Select(r => r.EntityId).Order()
         .SequenceEqual(new[] { "203", "204" }), "Stronger lines are shown, and another character's better gear cannot suppress a pickup.");
 
     var sameClient = new ItemTracking();
@@ -657,7 +748,7 @@ try
     SeedInventory(slotComparison, characterA, PrivateOf(SlotItem("212", "ClothArmor", true, (1013, 20))),
         PrivateOf(SlotItem("214", "HeavyArmor", true, (1014, 20))),
         PrivateOf(SlotItem("213", "Lightarmor", false, (1013, 18), (1014, 10))));
-    var stacked = slotComparison.Evaluate(slotSettings, slotCatalog, out _).Single();
+    var stacked = slotComparison.Evaluate(slotSettings, slotCatalog, out _).Single(r => !r.IsDiscard);
     Check(stacked.EntityId == "213" && stacked.Lines.Split(Environment.NewLine)
         .SequenceEqual(new[] { "Line A 18/20", "Line B 10/20" }),
         "Separate kept subtypes cannot combine wanted lines; every displayed reforge occupies its own line.");
@@ -685,6 +776,41 @@ try
             $"{category.Slot} kept gear still suppresses lower rolls within its own category.");
     }
 
+    var handCatalog = new ReforgeCatalog
+    {
+        Equipment = [new() { Code = "Gauntlet", FeatureEnabled = true }],
+        Effects = [new() { Id = 7, Type = "ManaMax", Name = "Max MP", BaseMaxLevel = 20,
+            InitialValue = 5, ValuePerLevel = 5, Equipment = ["Gauntlet"], FeatureEnabled = true }]
+    };
+    var handSettings = new Settings { Slots = ["Hands"],
+        Preferences = new() { ["Hands"] = new() { ["shared"] = new() { [7] = new() { Importance = 4, OnlyScoreIfPaired = false } } } } };
+    var gauntlet = PrivateOf(SlotItem("901", "Gauntlet", true));
+    gauntlet.Upgrades = [new() { Type = 7, HandlerId = 27, Stat = 3, Value = 1, Check = "0A00000000000000" }];
+    foreach (uint level in new uint[] { 1, 2 })
+    {
+        var hands = new ItemTracking();
+        SeedInventory(hands, characterA, gauntlet, PrivateOf(SlotItem("902", "Gauntlet", false, (7, level))));
+        var resultRows = hands.Evaluate(handSettings, handCatalog, out var errors);
+        Check(resultRows.Count(r => !r.IsDiscard) == level - 1 && errors.Count == 0 &&
+            resultRows.Count(r => r.IsDiscard && r.EntityId == "901") == level - 1,
+            $"Legacy Nuadha Gauntlets Max MP level 1 compares against level {level} without a warning.");
+    }
+
+    var backlog = new ItemTracking();
+    var weaker = PrivateOf(SlotItem("951", "Gauntlet", true, (7, 1)));
+    var stronger = PrivateOf(SlotItem("952", "Gauntlet", true, (7, 2)));
+    SeedInventory(backlog, characterA, stronger, weaker);
+    Check(backlog.Evaluate(handSettings, handCatalog, out _).Single() is { EntityId: "951", IsDiscard: true },
+        "Already locked gear is compared on initial load without an observed unlock.");
+    SeedInventory(backlog, characterA, weaker, stronger, PrivateOf(SlotItem("953", "Gauntlet", true, (7, 2))));
+    Check(backlog.Evaluate(handSettings, handCatalog, out _).Single() is { EntityId: "951", IsDiscard: true },
+        "Two tied upgrades do not hide a weaker locked piece or flag each other.");
+
+    var ordinaryGlove = PrivateOf(SlotItem("954", "Gauntlet", true, (7, 1)));
+    ordinaryGlove.DungeonLoot = null;
+    SeedInventory(backlog, characterA, ordinaryGlove, stronger);
+    Check(backlog.Evaluate(handSettings, handCatalog, out _).Count == 0,
+        "The locked backlog pass does not nominate ordinary gear.");
     var unmappedComparison = new ItemTracking();
     var oldPeer = PrivateOf(ComparisonItem(characterA, "205", (0, 15)));
     SeedInventory(unmappedComparison, characterA, oldPeer);
@@ -819,7 +945,7 @@ try
         PrivateOf(ComparisonItem(characterA, "301", (1014, 20))));
     var dual = ComparisonItem(characterA, "302", (1013, 20), (1014, 20));
     combinations.ObserveItem(characterA, dual);
-    Check(combinations.Evaluate(comparisonSettings, comparisonCatalog, out _).Single().EntityId == "302",
+    Check(combinations.Evaluate(comparisonSettings, comparisonCatalog, out _).Single(r => !r.IsDiscard).EntityId == "302",
         "Separate owned pieces cannot be combined to hide a useful dual-line pickup.");
     SeedInventory(combinations, characterA, PrivateOf(dual),
         PrivateOf(ComparisonItem(characterA, "303", (1013, 20), (1014, 21))));
@@ -833,7 +959,7 @@ try
     Check(ties.Evaluate(comparisonSettings, comparisonCatalog, out _).Single().EntityId == "400",
         "Equal new pickups retain one recommendation instead of hiding one another.");
     ties.ObserveItem(characterA, ComparisonItem(characterA, "402", (1013, 21)));
-    Check(ties.Evaluate(comparisonSettings, comparisonCatalog, out _).Single().EntityId == "402",
+    Check(ties.Evaluate(comparisonSettings, comparisonCatalog, out _).Single(r => !r.IsDiscard).EntityId == "402",
         "A later strictly better pickup replaces weaker recommendations.");
     ties.InvalidateInventory(characterA.Id, "Test capture gap");
     Check(ties.Evaluate(comparisonSettings, comparisonCatalog, out _).Count == 0 && ties.InventoryWarnings.Count > 0,
@@ -974,7 +1100,7 @@ try
     var looseB = PrivateOf(DungeonItem(characterA, "803", false));
     SeedInventory(dungeon, characterA, PrivateOf(ComparisonItem(characterA, "800", (1013, 10))), looseA, looseB);
     var dungeonRows = dungeon.Evaluate(comparisonSettings, comparisonCatalog, out var dungeonErrors);
-    Check(dungeonRows.Select(r => r.EntityId).Order().SequenceEqual(new[] { "802", "803" }) &&
+    Check(dungeonRows.Single(r => r.IsDiscard).EntityId == "800" && dungeonRows.Where(r => !r.IsDiscard).Select(r => r.EntityId).Order().SequenceEqual(new[] { "802", "803" }) &&
         dungeonRows.All(r => r.Character == characterA.Label) && dungeonErrors.Count == 0,
         "Opening late discovers all unlocked dungeon gear, and provisional copies do not suppress each other.");
     var firstSeen = dungeonRows.Single(r => r.EntityId == "802").AcquiredAt;
@@ -1113,7 +1239,7 @@ try
             }
         }
         Check(baselineOnly.Evaluate(evaluatedSettings, fixtureCatalog, out _)
-            .All(row => liveUnlocked.Contains((row.CharacterId, row.EntityId))),
+            .All(row => row.IsDiscard || row.IsHighlighted || liveUnlocked.Contains((row.CharacterId, row.EntityId))),
             "Real inventory snapshots only nominate unlocked dungeon gear, not ordinary existing equipment.");
         Check(baselineOnly.Evaluate(new Settings { Slots = ["Body"], HighlightedItemIds = spiritItemIds.ToList() },
             fixtureCatalog, out _).All(row => !liveSpirits.Contains((row.CharacterId, row.EntityId))),

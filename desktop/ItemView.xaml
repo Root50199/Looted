@@ -11,6 +11,8 @@
   <Grid Margin="8">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <DockPanel Margin="0,0,0,12">
+      <CheckBox x:Name="ShowIgnored" DockPanel.Dock="Right" Content="Show ignored pieces"
+                VerticalAlignment="Center" Checked="FilterChanged" Unchecked="FilterChanged"/>
       <TextBlock x:Name="Heading" FontSize="23" FontWeight="SemiBold"/>
     </DockPanel>
     <Grid Grid.Row="1" Margin="0,0,0,10">
@@ -28,7 +30,7 @@
         <DataGridTextColumn x:Name="LinesColumn" Header="Reforges" Binding="{Binding Lines}" Width="3*" MinWidth="300" ElementStyle="{StaticResource ItemCellText}"/>
         <DataGridTextColumn Header="Item ID" Binding="{Binding ItemId}" Width="SizeToCells" MinWidth="80" MaxWidth="105"/>
         <DataGridTextColumn x:Name="SourceColumn" Header="Seen in" Binding="{Binding Source}" Width="100"/>
-        <DataGridTextColumn Header="Observed" Binding="{Binding SeenAt, StringFormat=HH:mm:ss}" Width="SizeToCells" MinWidth="90" MaxWidth="105"/>
+        <DataGridTextColumn Header="Observed" Binding="{Binding SeenAt, StringFormat={}{0:MM/dd/yy h:mm:ss tt}}" Width="SizeToCells" MinWidth="170"/>
         <DataGridTemplateColumn Header="Ignore list" Width="105">
           <DataGridTemplateColumn.CellTemplate><DataTemplate>
             <Button Content="{Binding IgnoreAction}" Click="IgnoreClicked" Padding="8,5" Margin="3"/>

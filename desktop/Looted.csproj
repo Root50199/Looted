@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <Version>1.0.1</Version>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net11.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
@@ -12,6 +13,7 @@
     <Compile Remove="Tests\**\*.cs" />
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
+    <EmbeddedResource Include="ReforgeDefaults.json" LogicalName="Looted.ReforgeDefaults.json" />
     <EmbeddedResource Include="EquipmentVariants.csv" LogicalName="Looted.EquipmentVariants.csv" />
   </ItemGroup>
 </Project>
