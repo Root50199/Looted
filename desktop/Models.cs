@@ -200,6 +200,7 @@ public sealed class ShineseekerChests
 public sealed record ChestRow(string Character, int Unopened, int RarePending, string Status);
 public sealed record OrbRow(string Character, string Tradable, string Untradable, string Status)
 {
+    public string CharacterId { get; init; } = "";
     public string Used { get; init; } = "?";
     public string UsageStatus { get; init; } = "";
     public bool HasTradableOrbs => int.TryParse(Tradable.TrimEnd('+'), out int count) && count > 0;
@@ -215,7 +216,10 @@ public sealed class OrbUsage
     public string Reason { get; set; } = "";
 }
 
-public sealed record OrbUseRow(string CharacterId, string Character, string Used, string UsageStatus);
+public sealed record OrbUseRow(string CharacterId, string Character, decimal? Count, string UsageStatus)
+{
+    public string Used => Count?.ToString() ?? "N/A";
+}
 
 public sealed class InventorySnapshot
 {

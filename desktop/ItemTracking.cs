@@ -273,7 +273,7 @@ public sealed class ItemTracking
             usage.Reason + (usage.UnknownEntries > 0 ? $" {usage.UnknownEntries} entries have unverified use quantities." : "");
         var correction = corrections.GetValueOrDefault(owner);
         if (correction != null) status += $" Includes {correction.Quantity} on {correction.Day:MM/dd/yy}.";
-        return new(owner, character, usage is null ? "N/A" : ((decimal)usage.Total + (correction?.Quantity ?? 0)).ToString(),
+        return new(owner, character, usage is null ? null : (decimal)usage.Total + (correction?.Quantity ?? 0),
             $"Character ID: {owner}. {status}");
     }
 
@@ -304,6 +304,7 @@ public sealed class ItemTracking
             var usage = OrbUse(baseline.Owner, baseline.Character);
             return new OrbRow(baseline.Character, Count(true), Count(false), status.Trim())
             {
+                CharacterId = usage.CharacterId,
                 Used = usage.Used,
                 UsageStatus = usage.UsageStatus
             };

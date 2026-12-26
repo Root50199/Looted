@@ -277,13 +277,35 @@ public partial class MainWindow : Window
         if (oldMonitor != null) await oldMonitor.StopAsync();
     }
 
+    private enum OrbSort { Default, Character, Uses }
+    private OrbSort orbSort;
+    private bool descendingOrbs;
+
+    private IReadOnlyList<OrbUseRow> SortOrbUses(IReadOnlyList<OrbUseRow> rows)
+    {
+        if (orbSort == OrbSort.Default) return rows;
+        if (orbSort == OrbSort.Character)
+            return (descendingOrbs ? rows.OrderByDescending(r => r.Character, StringComparer.OrdinalIgnoreCase)
+                : rows.OrderBy(r => r.Character, StringComparer.OrdinalIgnoreCase)).ToArray();
+        return rows.OrderBy(r => r.Count is null)
+            .ThenBy(r => descendingOrbs ? -r.Count : r.Count)
+            .ThenBy(r => r.Character, StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
     private void RefreshOrbs()
     {
         var rows = monitor?.Items.OrbRows(monitor.Ground.Select(snapshot => snapshot.Client.Id).ToHashSet());
+        var uses = monitor == null ? null : SortOrbUses(monitor.Items.OrbUseRows());
+        if (rows != null && uses != null)
+        {
+            var ranks = uses.Select((r, index) => (r.CharacterId, index)).ToDictionary(x => x.CharacterId, x => x.index);
+            rows = rows.OrderBy(r => ranks.GetValueOrDefault(r.CharacterId, int.MaxValue)).ToArray();
+        }
         if (rows == null || OrbsGrid.ItemsSource is not IReadOnlyList<OrbRow> previous || !previous.SequenceEqual(rows))
             OrbsGrid.ItemsSource = rows;
         if (orbSummary != null) orbSummary.Text = monitor?.Items.OrbSummary(DateOnly.FromDateTime(DateTime.Now)) ?? "Loading orb usage...";
-        if (orbUsesList != null) orbUsesList.ItemsSource = monitor?.Items.OrbUseRows();
+        if (orbUsesList != null && (uses == null || orbUsesList.ItemsSource is not IReadOnlyList<OrbUseRow> prior || !prior.SequenceEqual(uses)))
+            orbUsesList.ItemsSource = uses;
         if (orbUsesStatus != null) orbUsesStatus.Text = monitor?.OrbUsageStatus ?? "";
     }
 
@@ -312,6 +334,30 @@ public partial class MainWindow : Window
             orbUsesStatus = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.LightSalmon };
             DockPanel.SetDock(orbUsesStatus, Dock.Top);
             content.Children.Add(orbUsesStatus);
+            var headers = new DockPanel();
+            var names = new Button { HorizontalContentAlignment = HorizontalAlignment.Left };
+            var counts = new Button { Width = 90 };
+            void Labels()
+            {
+                string arrow = descendingOrbs ? " ?" : " ?";
+                names.Content = "Character" + (orbSort == OrbSort.Character ? arrow : "");
+                counts.Content = "Uses" + (orbSort == OrbSort.Uses ? arrow : "");
+            }
+            void SortBy(OrbSort column)
+            {
+                descendingOrbs = orbSort == column ? !descendingOrbs : column == OrbSort.Uses;
+                orbSort = column;
+                Labels();
+                RefreshOrbs();
+            }
+            names.Click += (_, _) => SortBy(OrbSort.Character);
+            counts.Click += (_, _) => SortBy(OrbSort.Uses);
+            Labels();
+            DockPanel.SetDock(counts, Dock.Right);
+            headers.Children.Add(counts);
+            headers.Children.Add(names);
+            DockPanel.SetDock(headers, Dock.Top);
+            content.Children.Add(headers);
             content.Children.Add(new ScrollViewer { Content = orbUsesList, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
             orbUsesWindow = new Window
             {

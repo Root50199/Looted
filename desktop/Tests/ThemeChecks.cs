@@ -135,6 +135,16 @@ internal static class ThemeChecks
             var useRow = (DockPanel)VisualTreeHelper.GetChild(useContainer, 0);
             Check(((TextBlock)useRow.Children[0]).Text == "12",
                 "The visible usage popout refreshes its per-character number.");
+            var sortHeaders = ((DockPanel)usageWindow.Content).Children.OfType<DockPanel>().Single();
+            foreach (var column in new[] { 0, 0, 1, 1 })
+            {
+                ((Button)sortHeaders.Children[column]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var sorted = usageList.Items.Cast<OrbUseRow>().ToArray();
+                Check(sorted.Select(r => r.CharacterId).SequenceEqual(orbGrid.Items.Cast<OrbRow>().Select(r => r.CharacterId)),
+                    "Held orbs follow the usage list.");
+                if (column == 0) Check(sorted.Last().Count == null, "Unknown counts sort last.");
+            }
+            Check(usageList.Items.Cast<OrbUseRow>().Last().Character == "Character01", "Second name click sorts descending.");
             usageWindow.Close();
             Check(typeof(MainWindow).GetField("orbUsesList",
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(main) is null,
