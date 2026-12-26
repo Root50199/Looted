@@ -569,6 +569,15 @@ try
         .All(r => !r.IsHighlighted) && genderWarnings.Any(w => w.Contains("gender unavailable")),
         "Missing character appearance metadata leaves inheritance unclassified and reports why.");
 
+    inheritanceTracking.ApplyOrbHistory([new PlayerIdentity
+    {
+        Id = characterB.CharacterId, Name = "Late profile", Race = 10002, ShineseekerOrbUsage = new()
+    }]);
+    Check(inheritanceTracking.Evaluate(inheritanceSettings, inheritanceCatalog, out var refreshedWarnings)
+        .Any(r => r.IsHighlighted && r.EntityId == "916" && r.Character == "Late profile") &&
+        !refreshedWarnings.Any(w => w.Contains("gender unavailable")),
+        "A late character refresh repairs inheritance and labels without another inventory snapshot.");
+
     var bootsCatalog = new ReforgeCatalog
     {
         Equipment = [new() { Code = "Armorboots", FeatureEnabled = true }],

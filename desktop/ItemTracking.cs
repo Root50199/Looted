@@ -64,7 +64,8 @@ public sealed class ItemTracking
             snapshot.Complete, snapshot.AmountsComplete, snapshot.Reason, snapshot.ServerTime);
         if (!string.IsNullOrEmpty(snapshot.CharacterId))
         {
-            orbCharacters[snapshot.CharacterId] = client.Label;
+            if (client.Name.Length > 0 || !orbCharacters.ContainsKey(snapshot.CharacterId))
+                orbCharacters[snapshot.CharacterId] = client.Label;
             characterRaces[snapshot.CharacterId] = race;
         }
         if (snapshot.ShineseekerOrbUsage is { } usage)
@@ -204,6 +205,8 @@ public sealed class ItemTracking
             if (character.ShineseekerOrbUsage is not { } usage)
                 throw new InvalidDataException("Remembered character has no orb-use totals.");
             orbCharacters[character.Id] = string.IsNullOrEmpty(character.Name) ? character.Id : character.Name;
+            if (EquipmentVariants.GenderForRace(character.Race) != EquipGender.Unknown)
+                characterRaces[character.Id] = character.Race;
             StoreOrbUsage(character.Id, usage);
         }
     }
@@ -496,8 +499,9 @@ public sealed class ItemTracking
         var gearByOwner = owned.Values.Where(h => IsGear(h.Item)).Select(h => h.Item).ToLookup(i => i.OwnerId);
         Dictionary<(string Owner, string Slot, string Profile), Dictionary<uint, List<GearLine>>> targetsByProfile = [];
         Dictionary<(string Owner, string Entity), GearEvaluation> displaced = [];
-        foreach (var acquisition in candidates.OrderByDescending(a => a.AcquiredAt))
+        foreach (var candidate in candidates.OrderByDescending(a => a.AcquiredAt))
         {
+            var acquisition = candidate with { Character = orbCharacters.GetValueOrDefault(candidate.CharacterId, candidate.Character) };
             var item = acquisition.Item;
             bool locked = item.DungeonLoot is { Locked: true };
             bool highlighted = settings.HighlightedItemIds.Contains(item.Info.ItemId) ||

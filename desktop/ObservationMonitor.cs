@@ -117,7 +117,12 @@ public sealed class ObservationMonitor(AirgetlamClient api, Uri origin)
         uint race = 0;
         if (!string.IsNullOrEmpty(inventory.CharacterId))
         {
-            try { race = (await api.CharacterIdentityAsync(origin, inventory.CharacterId, token)).Race; }
+            try
+            {
+                var profile = await api.CharacterIdentityAsync(origin, inventory.CharacterId, token);
+                race = profile.Race;
+                if (profile.Name.Length > 0) client.Name = profile.Name;
+            }
             catch (Exception ex) when (Expected(ex, token))
             {
                 // Missing appearance metadata leaves ordinary inventory scoring available.
