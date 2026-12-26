@@ -1228,6 +1228,15 @@ try
             "NDJSON item events validate client attribution before exposing observations.");
     }
 
+    using (var compat = new AirgetlamClient(new LegacyViewerHandler()))
+    {
+        await foreach (var entry in compat.ItemEventsAsync(new Uri("http://localhost:8318"), "capture-a", CancellationToken.None))
+        {
+            Check(entry.Kind == "ready", "Unsupported drop events must not disable inventory.");
+            break;
+        }
+    }
+
     if (args.Contains("--observations"))
     {
         using var api = new AirgetlamClient();
@@ -1318,4 +1327,21 @@ sealed class FixtureHandler(Func<HttpRequestMessage, string> respond) : HttpMess
         {
             Content = new StringContent(respond(request), Encoding.UTF8, "application/json")
         });
+}
+
+sealed class LegacyViewerHandler : HttpMessageHandler
+{
+    private int calls;
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        var query = request.RequestUri!.Query;
+        if (!query.Contains("client=capture-a") || !query.Contains("ItemNew") || !query.Contains("TradeCancelR"))
+            throw new InvalidOperationException("Missing inventory scope");
+        if (++calls == 1 && query.Contains("ItemAppears"))
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
+        if (calls != 2 || query.Contains("Appears")) throw new InvalidOperationException("Incorrect fallback");
+        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) {
+            Content = new StringContent("""{"version":2,"client_id":"capture-a","kind":"ready","observed_at":"2026-12-26T00:00:00Z"}""")
+        });
+    }
 }

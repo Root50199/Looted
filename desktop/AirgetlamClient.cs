@@ -114,9 +114,21 @@ public sealed class AirgetlamClient : IDisposable
     public async IAsyncEnumerable<ObservationEvent> ItemEventsAsync(Uri origin, string clientId,
         [EnumeratorCancellation] CancellationToken token)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(origin,
-            $"/api/v2/events?schemas=ItemNew,ItemUpdate,ItemRemove,ItemAmount,DungeonInfo,TradePartnerInfo,TradeInfo,TradeComplete,TradeCancelR,ItemAppears,EntitiesAppear&client={Uri.EscapeDataString(clientId)}"));
-        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+        const string inventory = "ItemNew,ItemUpdate,ItemRemove,ItemAmount,DungeonInfo,TradePartnerInfo,TradeInfo,TradeComplete,TradeCancelR";
+        async Task<HttpResponseMessage> Subscribe(string schemas)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(origin,
+                $"/api/v2/events?schemas={schemas}&client={Uri.EscapeDataString(clientId)}"));
+            return await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+        }
+        // Older public viewers reject the entire feed for one unsupported schema.
+        var feed = await Subscribe(inventory + ",ItemAppears,EntitiesAppear").ConfigureAwait(false);
+        if (feed.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.BadRequest)
+        {
+            feed.Dispose();
+            feed = await Subscribe(inventory).ConfigureAwait(false);
+        }
+        using var response = feed;
         response.EnsureSuccessStatusCode();
         using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
         using var reader = new StreamReader(stream);
