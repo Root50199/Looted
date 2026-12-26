@@ -9,6 +9,7 @@ public sealed class Settings
     public string AirgetlamUrl { get; set; } = "http://127.0.0.1:8318";
     public List<string> Slots { get; set; } = ["Head", "Body", "Hands", "Feet", "Main Hand", "Off-Hand", "Accessories"];
     public Dictionary<string, Dictionary<string, Dictionary<uint, Preference>>> Preferences { get; set; } = [];
+    public List<string> OrbOrder { get; set; } = [];
     public HashSet<string> IgnoredGearEntities { get; set; } = [];
     public List<uint> IgnoredItemIds { get; set; } = [];
     public List<uint> HighlightedItemIds { get; set; } = [];

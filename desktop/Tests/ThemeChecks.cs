@@ -9,9 +9,24 @@ using Looted;
 
 internal static class ThemeChecks
 {
+    private static void CheckUiEncoding([System.Runtime.CompilerServices.CallerFilePath] string source = "")
+    {
+        var root = System.IO.Directory.GetParent(source)!.Parent!.FullName;
+        var utf8 = new UTF8Encoding(false, true);
+        foreach (var path in System.IO.Directory.EnumerateFiles(root))
+        {
+            if (System.IO.Path.GetExtension(path) is not (".cs" or ".xaml")) continue;
+            var text = utf8.GetString(System.IO.File.ReadAllBytes(path));
+            Check(!text.Contains('\uFFFD') && !text.Contains("\u00e2\u20ac") &&
+                !System.Text.RegularExpressions.Regex.IsMatch(text, """(?:Text|Content|Header)\s*=\s*"\?"|" \?"|[}] \? [{]"""),
+                $"Possible damaged UI symbol in {System.IO.Path.GetFileName(path)}. Use Unicode escapes for symbols.");
+        }
+    }
+
     [STAThread]
     private static void Main()
     {
+        CheckUiEncoding();
         var app = new App { ResourcesOnly = true };
         app.InitializeComponent();
         app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -135,16 +150,18 @@ internal static class ThemeChecks
             var useRow = (DockPanel)VisualTreeHelper.GetChild(useContainer, 0);
             Check(((TextBlock)useRow.Children[0]).Text == "12",
                 "The visible usage popout refreshes its per-character number.");
-            var sortHeaders = ((DockPanel)usageWindow.Content).Children.OfType<DockPanel>().Single();
-            foreach (var column in new[] { 0, 0, 1, 1 })
-            {
-                ((Button)sortHeaders.Children[column]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                var sorted = usageList.Items.Cast<OrbUseRow>().ToArray();
-                Check(sorted.Select(r => r.CharacterId).SequenceEqual(orbGrid.Items.Cast<OrbRow>().Select(r => r.CharacterId)),
-                    "Held orbs follow the usage list.");
-                if (column == 0) Check(sorted.Last().Count == null, "Unknown counts sort last.");
-            }
-            Check(usageList.Items.Cast<OrbUseRow>().Last().Character == "Character01", "Second name click sorts descending.");
+            Check(((TextBlock)useRow.Children[1]).Text == "\u2261", "Orb drag handle renders correctly.");
+            var move = typeof(MainWindow).GetMethod("MoveOrb",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+            var original = usageList.Items.Cast<OrbUseRow>().Select(r => r.CharacterId).ToList();
+            var expected = original.ToList();
+            expected.RemoveAt(5);
+            expected.Insert(0, original[5]);
+            move.Invoke(main, [original[5], original[0]]);
+            Check(expected.SequenceEqual(usageList.Items.Cast<OrbUseRow>().Select(r => r.CharacterId)) &&
+                expected.SequenceEqual(orbGrid.Items.Cast<OrbRow>().Select(r => r.CharacterId)), "Manual order applies to both lists.");
+            move.Invoke(main, [original[5], original[4]]);
+            Check(original.SequenceEqual(orbGrid.Items.Cast<OrbRow>().Select(r => r.CharacterId)), "Moving down restores order.");
             usageWindow.Close();
             Check(typeof(MainWindow).GetField("orbUsesList",
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(main) is null,

@@ -277,19 +277,72 @@ public partial class MainWindow : Window
         if (oldMonitor != null) await oldMonitor.StopAsync();
     }
 
-    private enum OrbSort { Default, Character, Uses }
-    private OrbSort orbSort;
-    private bool descendingOrbs;
-
     private IReadOnlyList<OrbUseRow> SortOrbUses(IReadOnlyList<OrbUseRow> rows)
     {
-        if (orbSort == OrbSort.Default) return rows;
-        if (orbSort == OrbSort.Character)
-            return (descendingOrbs ? rows.OrderByDescending(r => r.Character, StringComparer.OrdinalIgnoreCase)
-                : rows.OrderBy(r => r.Character, StringComparer.OrdinalIgnoreCase)).ToArray();
-        return rows.OrderBy(r => r.Count is null)
-            .ThenBy(r => descendingOrbs ? -r.Count : r.Count)
-            .ThenBy(r => r.Character, StringComparer.OrdinalIgnoreCase).ToArray();
+        if (settings.OrbOrder is not { Count: > 0 }) return rows;
+        var ranks = new Dictionary<string, int>();
+        foreach (var id in settings.OrbOrder)
+            if (!string.IsNullOrEmpty(id)) ranks.TryAdd(id, ranks.Count);
+        return rows.OrderBy(r => ranks.GetValueOrDefault(r.CharacterId, int.MaxValue)).ToArray();
+    }
+
+    private void MoveOrb(string source, string target)
+    {
+        if (orbUsesList == null || source == target) return;
+        var ids = orbUsesList.Items.Cast<OrbUseRow>().Select(r => r.CharacterId).ToList();
+        int index = ids.IndexOf(target);
+        if (index < 0 || !ids.Remove(source)) return;
+        ids.Insert(index, source);
+        // Retain the positions of remembered characters absent from this source.
+        var pending = new Queue<string>(ids);
+        var visible = ids.ToHashSet();
+        var order = (settings.OrbOrder ?? []).Where(id => !string.IsNullOrEmpty(id)).Distinct()
+            .Select(id => visible.Contains(id) ? pending.Dequeue() : id).ToList();
+        order.AddRange(pending);
+        settings.OrbOrder = order;
+        RefreshOrbs();
+        MarkDirty();
+    }
+
+    private void EnableOrbDrag(ItemsControl list)
+    {
+        string? source = null;
+        Point start = default;
+        FrameworkElement? marked = null;
+        void Clear()
+        {
+            marked?.ClearValue(Control.OpacityProperty);
+            marked = null;
+            source = null;
+        }
+        FrameworkElement? Row(Point point) => list.InputHitTest(point) is DependencyObject hit
+            ? ItemsControl.ContainerFromElement(list, hit) as FrameworkElement : null;
+        // Drag only after the pointer moves beyond the system threshold.
+
+        list.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            start = e.GetPosition(list);
+            if (Row(start)?.DataContext is OrbUseRow row && list.CaptureMouse())
+                source = row.CharacterId;
+        };
+        list.LostMouseCapture += (_, _) => Clear();
+        list.PreviewMouseMove += (_, e) =>
+        {
+            if (source == null) return;
+            var point = e.GetPosition(list);
+            if (Math.Abs(point.Y - start.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+            marked?.ClearValue(Control.OpacityProperty);
+            marked = Row(point);
+            if (marked != null) marked.Opacity = 0.55;
+        };
+        list.PreviewMouseLeftButtonUp += (_, e) =>
+        {
+            if (source == null) return;
+            var id = source;
+            var target = marked == null ? null : Row(e.GetPosition(list))?.DataContext as OrbUseRow;
+            list.ReleaseMouseCapture();
+            if (target != null) MoveOrb(id, target.CharacterId);
+        };
     }
 
     private void RefreshOrbs()
@@ -334,30 +387,11 @@ public partial class MainWindow : Window
             orbUsesStatus = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.LightSalmon };
             DockPanel.SetDock(orbUsesStatus, Dock.Top);
             content.Children.Add(orbUsesStatus);
-            var headers = new DockPanel();
-            var names = new Button { HorizontalContentAlignment = HorizontalAlignment.Left };
-            var counts = new Button { Width = 90 };
-            void Labels()
-            {
-                string arrow = descendingOrbs ? " ?" : " ?";
-                names.Content = "Character" + (orbSort == OrbSort.Character ? arrow : "");
-                counts.Content = "Uses" + (orbSort == OrbSort.Uses ? arrow : "");
-            }
-            void SortBy(OrbSort column)
-            {
-                descendingOrbs = orbSort == column ? !descendingOrbs : column == OrbSort.Uses;
-                orbSort = column;
-                Labels();
-                RefreshOrbs();
-            }
-            names.Click += (_, _) => SortBy(OrbSort.Character);
-            counts.Click += (_, _) => SortBy(OrbSort.Uses);
-            Labels();
-            DockPanel.SetDock(counts, Dock.Right);
-            headers.Children.Add(counts);
-            headers.Children.Add(names);
-            DockPanel.SetDock(headers, Dock.Top);
-            content.Children.Add(headers);
+            EnableOrbDrag(orbUsesList);
+            var hint = new TextBlock { Text = "Drag names to reorder both orb lists.", TextWrapping = TextWrapping.Wrap,
+                Foreground = Brushes.LightSteelBlue, Margin = new Thickness(0, 0, 0, 6) };
+            DockPanel.SetDock(hint, Dock.Top);
+            content.Children.Add(hint);
             content.Children.Add(new ScrollViewer { Content = orbUsesList, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
             orbUsesWindow = new Window
             {

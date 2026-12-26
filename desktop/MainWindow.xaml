@@ -21,8 +21,9 @@
     </Style>
     <BooleanToVisibilityConverter x:Key="ExpandedVisibility"/>
     <DataTemplate x:Key="OrbUseRowTemplate">
-      <DockPanel Margin="0,3" ToolTip="{Binding UsageStatus}">
+      <DockPanel Margin="0,2" Background="Transparent" Cursor="Hand" ToolTip="{Binding UsageStatus}">
         <TextBlock DockPanel.Dock="Right" Text="{Binding Used}" Margin="12,0,0,0" Foreground="#E8CA75"/>
+        <TextBlock Text="&#x2261;" Foreground="#96A6BF" Margin="0,0,8,0"/>
         <TextBlock Text="{Binding Character}" TextTrimming="CharacterEllipsis"/>
       </DockPanel>
     </DataTemplate>
