@@ -418,6 +418,15 @@ internal static class ThemeChecks
                 Task.Run(() => CheckCaptureRecoveryAsync(kind, true)).GetAwaiter().GetResult();
             Task.Run(() => CheckCaptureRecoveryAsync("gap", false)).GetAwaiter().GetResult();
             CheckMainWindowIntegration();
+            var viewers = string.Join(", ", Enumerable.Range(1, 16).Select(i => $"Character{i}"));
+            var viewerColumn = (DataGridTextColumn)floorGrid.Columns[0];
+            var viewerText = new TextBlock { Style = viewerColumn.ElementStyle, Text = viewers,
+                DataContext = new { Character = viewers }, FontSize = 16 };
+            viewerText.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.DataBind);
+            viewerText.Measure(new Size(viewerColumn.MaxWidth, double.PositiveInfinity));
+            Check(viewerColumn.MaxWidth == 220 && viewerText.DesiredSize.Height == 44 &&
+                viewerText.TextTrimming == TextTrimming.WordEllipsis && Equals(viewerText.ToolTip, viewers),
+                "Long visibility lists take two lines and preserve every name on hover.");
             Console.WriteLine("Passed native theme, integrated-window and observation-feed checks.");
         }
         finally

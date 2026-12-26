@@ -19,10 +19,15 @@
     <ScrollViewer x:Name="TableViewport" Grid.Row="3" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Auto" Focusable="False">
     <DataGrid x:Name="ItemsGrid" Width="{Binding ViewportWidth, ElementName=TableViewport}" ColumnHeaderStyle="{StaticResource LootHeader}" HorizontalScrollBarVisibility="Auto" IsReadOnly="True" RowStyle="{StaticResource ItemRows}" LoadingRow="AnimateGroundRow">
       <DataGrid.Columns>
-        <DataGridTextColumn Header="Visible to" Binding="{Binding Character}" Width="1.3*" MinWidth="112">
+        <DataGridTextColumn Header="Visible to" Binding="{Binding Character}" Width="1.3*" MinWidth="112" MaxWidth="220">
           <DataGridTextColumn.ElementStyle>
             <Style TargetType="TextBlock">
               <Setter Property="TextWrapping" Value="Wrap"/>
+              <Setter Property="TextTrimming" Value="WordEllipsis"/>
+              <Setter Property="LineStackingStrategy" Value="BlockLineHeight"/>
+              <Setter Property="LineHeight" Value="22"/>
+              <Setter Property="MaxHeight" Value="44"/>
+              <Setter Property="VerticalAlignment" Value="Center"/>
               <Setter Property="ToolTip" Value="{Binding Character}"/>
             </Style>
           </DataGridTextColumn.ElementStyle>
