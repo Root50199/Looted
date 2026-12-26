@@ -43,6 +43,7 @@ public partial class MainWindow : Window
         this.airgetlam = airgetlam ?? new AirgetlamClient();
         windowSizeStore = new WindowSizeStore(store.Path);
         InitializeComponent();
+        AppVersionLabel.Text = $"  ver. {typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}";
         MinimizeButton.Click += (_, _) => WindowState = WindowState.Minimized;
         MaximizeButton.Click += (_, _) => WindowState = WindowState == WindowState.Maximized
             ? WindowState.Normal : WindowState.Maximized;

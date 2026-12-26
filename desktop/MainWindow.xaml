@@ -48,7 +48,7 @@
               AutomationProperties.Name="Connection settings" Click="ToggleConnection"/>
       <CheckBox DockPanel.Dock="Right" Content="Always on top" WindowChrome.IsHitTestVisibleInChrome="True" IsChecked="{Binding Topmost, RelativeSource={RelativeSource AncestorType=Window}, Mode=TwoWay}"/>
       <StackPanel Orientation="Horizontal">
-        <TextBlock Text="Looted" FontSize="24" FontWeight="SemiBold"/>
+        <TextBlock FontSize="24" FontWeight="SemiBold"><Run Text="Looted"/><Run x:Name="AppVersionLabel" FontSize="10" Foreground="#98A6BB" FontWeight="Normal"/></TextBlock>
         <Ellipse x:Name="ConnectionDot" Width="12" Height="12" Margin="10,0,0,0"
                  WindowChrome.IsHitTestVisibleInChrome="True" Fill="{Binding Foreground, ElementName=ConnectionStatus}"
                  ToolTip="{Binding Text, ElementName=ConnectionStatus}" AutomationProperties.Name="{Binding Text, ElementName=ConnectionStatus}"/>
