@@ -360,6 +360,18 @@ internal static class ThemeChecks
                 !Tick(36000, 1, 1) && !Tick(37000, 0, 1) && Tick(47000, 0, 1) &&
                 !Tick(48000, 0, 0) && !alert.Visible && !Tick(59000, 2, 2),
                 "Chest reminder waits for an opening, resets across clients and fires once per pause.");
+            void CheckChestColumns()
+            {
+                var positions = Enumerable.Range(0, 10).Select(index =>
+                    ((FrameworkElement)chestList.ItemContainerGenerator.ContainerFromIndex(index))
+                        .TranslatePoint(new Point(), chestList)).ToArray();
+                for (int i = 0; i < positions.Length; i++)
+                    Check(positions[i].Y == positions[i % 3].Y &&
+                        (i == 0 || (i % 3 == 0 ? positions[i].X > positions[i-1].X :
+                        positions[i].X == positions[i-1].X && positions[i].Y > positions[i-1].Y)),
+                        "Unopened chests fill three rows before starting each new column.");
+            }
+            CheckChestColumns();
             double oldHeight = chestRow.ActualHeight;
             chestSplitter.RaiseEvent(new System.Windows.Controls.Primitives.DragStartedEventArgs(0, 0)
                 { RoutedEvent = System.Windows.Controls.Primitives.Thumb.DragStartedEvent });
@@ -370,6 +382,7 @@ internal static class ThemeChecks
             floorContent.UpdateLayout();
             Check(chestRow.ActualHeight > oldHeight + 50 && chestList.Items.Count == 10,
                 "Dragging the actual divider increases chest-list height without losing any of ten characters.");
+            CheckChestColumns();
             var chestScroll = (ScrollViewer)loot.FindName("ChestScroll");
             chestScroll.ScrollToEnd();
             floorContent.UpdateLayout();

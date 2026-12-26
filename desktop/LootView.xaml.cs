@@ -28,7 +28,7 @@ public partial class LootView : UserControl, IDisposable
     private bool updating;
     private bool started;
     private bool disposed;
-    private GridLength chestAreaHeight = new(2, GridUnitType.Star);
+    private GridLength chestAreaHeight = new(128);
     public Uri Origin { get; }
 
     public LootView(AirgetlamClient airgetlam, Uri origin, Func<IReadOnlyList<uint>> ignored,

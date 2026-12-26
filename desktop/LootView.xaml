@@ -53,10 +53,15 @@
                   AutomationProperties.Name="Resize unopened chest list"/>
     <DockPanel x:Name="ChestPanel" Grid.Row="0" Visibility="Collapsed">
       <TextBlock DockPanel.Dock="Top" Text="Unopened chests" FontWeight="SemiBold" Margin="0,0,0,5"/>
-      <ScrollViewer x:Name="ChestScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <ItemsControl x:Name="ChestsList">
+      <ScrollViewer x:Name="ChestScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
+        <ItemsControl x:Name="ChestsList" VerticalAlignment="Top">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <WrapPanel Orientation="Vertical" ItemHeight="26" MaxHeight="78"/>
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
           <ItemsControl.ItemTemplate><DataTemplate>
-            <TextBlock Margin="0,2" ToolTip="{Binding Status}">
+            <TextBlock Margin="0,2,22,2" TextWrapping="NoWrap" ToolTip="{Binding Status}">
               <TextBlock.Text><MultiBinding StringFormat="{}{0}: {1}"><Binding Path="Character"/><Binding Path="Unopened"/></MultiBinding></TextBlock.Text>
             </TextBlock>
           </DataTemplate></ItemsControl.ItemTemplate>
