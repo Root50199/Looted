@@ -25,7 +25,28 @@ public partial class LootView : UserControl, IDisposable
     private readonly DispatcherTimer goneTimer = new();
     private IReadOnlyList<GroundRow> lastObserved = [];
     private readonly Dictionary<string, GroundRow[]> goneRows = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Client, string Entity), GroundItem> pendingDrops = [];
     private bool updating;
+
+    public void ObserveAppearance(CaptureClient observer, ObservationEvent entry)
+    {
+        if (disposed || entry.Data.ValueKind != JsonValueKind.Object) return;
+        void Add(JsonElement value)
+        {
+            if (value.ValueKind != JsonValueKind.Object || pendingDrops.Count >= 8192) return;
+            GroundItem? item;
+            try { item = value.Deserialize<GroundItem>(SettingsStore.JsonOptions); }
+            catch (JsonException) { return; }
+            if (item?.Info == null || item.Info.ItemId == 0 || !ulong.TryParse(item.EntityId, out var id) || id == 0) return;
+            item.AppearedAt = entry.ObservedAt;
+            item.CharacterId = observer.CharacterId;
+            item.PositionKnown = item.Info.Size >= 57;
+            pendingDrops[(observer.Id, item.EntityId)] = item;
+        }
+        if (entry.Schema == "ItemAppears") Add(entry.Data);
+        else if (entry.Data.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
+            foreach (var item in items.EnumerateArray()) Add(item);
+    }
     private bool started;
     private bool disposed;
     private GridLength chestAreaHeight = new(128);
@@ -95,6 +116,7 @@ public partial class LootView : UserControl, IDisposable
                 {
                     snapshots = [];
                     ObserveChests();
+                    pendingDrops.Clear();
                     lastObserved = [];
                     goneRows.Clear();
                     Render();
@@ -126,6 +148,7 @@ public partial class LootView : UserControl, IDisposable
         var ignoredIds = ignored().ToHashSet();
         var highlightedIds = highlighted().ToHashSet();
         List<GroundRow> rows = [];
+        List<GroundRow> fleeting = [];
         List<ChestRow> chests = [];
         List<string> warnings = [];
         foreach (var snapshot in snapshots)
@@ -147,14 +170,22 @@ public partial class LootView : UserControl, IDisposable
                     chests.Add(new(snapshot.Client.Label, chest.Unopened, chest.RarePending,
                         (chest.Unknown > 0 ? $"{chest.Unknown} chest state(s) unknown. " : "") + chest.Reason));
             }
-            foreach (var item in state.GroundLoot)
+            GroundRow ToRow(GroundItem item)
             {
 
                 string character = !string.IsNullOrEmpty(item.CharacterName) ? item.CharacterName : snapshot.Client.Label;
                 string position = item.PositionKnown ? $"{item.Info.Region}: {item.Info.X}, {item.Info.Y}" : "Unknown";
-                rows.Add(new GroundRow(snapshot.Client.Id, character, item.Info.DisplayName, item.Info.Amount,
+                return new GroundRow(snapshot.Client.Id, character, item.Info.DisplayName, item.Info.Amount,
                     item.Info.ItemId, position, item.EntityId, highlightedIds.Contains(item.Info.ItemId),
-                    ignoredIds.Contains(item.Info.ItemId), string.Join(",", item.Info.Colors ?? []), item.Info.Category));
+                    ignoredIds.Contains(item.Info.ItemId), string.Join(",", item.Info.Colors ?? []), item.Info.Category);
+            }
+            rows.AddRange(state.GroundLoot.Select(ToRow));
+            if (observed && !state.GroundLootTruncated && pendingDrops.Count != 0)
+            {
+                foreach (var (key, item) in pendingDrops)
+                    if (key.Client == snapshot.Client.Id && item.CharacterId == snapshot.Client.CharacterId &&
+                        item.AppearedAt <= state.ServerTime)
+                        fleeting.Add(ToRow(item));
             }
         }
         var now = DateTimeOffset.UtcNow;
@@ -165,10 +196,23 @@ public partial class LootView : UserControl, IDisposable
                 s.State is { UnavailableReason.Length: 0, GroundLootTruncated: false })
                 .Select(s => s.Client.Id).ToHashSet(StringComparer.Ordinal);
             foreach (var entity in present) goneRows.Remove(entity);
-            foreach (var group in lastObserved.GroupBy(row => row.EntityId, StringComparer.Ordinal))
+            // Only a snapshot taken after an appearance can confirm that it is gone.
+            if (pendingDrops.Count != 0)
+            {
+                var byClient = snapshots.ToDictionary(s => s.Client.Id);
+                foreach (var (key, item) in pendingDrops)
+                    if (!reliable.Contains(key.Client) || !byClient.TryGetValue(key.Client, out var current) ||
+                        current.Client.CharacterId != item.CharacterId || current.State!.ServerTime >= item.AppearedAt)
+                        pendingDrops.Remove(key);
+            }
+            foreach (var group in lastObserved.Concat(fleeting).GroupBy(row => row.EntityId, StringComparer.Ordinal))
                 if (ulong.TryParse(group.Key, out var id) && id != 0 && !present.Contains(group.Key) &&
                     group.All(row => reliable.Contains(row.ClientId)))
-                    goneRows[group.Key] = group.Select(row => row with { GoneAt = now }).ToArray();
+                {
+                    var since = goneRows.TryGetValue(group.Key, out var prior) ? prior[0].GoneAt : now;
+                    goneRows[group.Key] = group.Concat(prior ?? []).DistinctBy(row => row.ClientId)
+                        .Select(row => row with { GoneAt = since }).ToArray();
+                }
             lastObserved = rows;
         }
         foreach (var key in goneRows.Where(pair => pair.Value[0].GoneAt!.Value + GoneHold + GoneFade <= now)

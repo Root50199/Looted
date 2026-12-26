@@ -237,6 +237,7 @@ public partial class MainWindow : Window
                 lootView = new LootView(airgetlam, origin, () => settings.IgnoredItemIds,
                     () => settings.HighlightedItemIds, ChangeItemRule);
                 GearHost.Content = gearView;
+                monitor.GroundAppeared += lootView.ObserveAppearance;
                 LootHost.Content = lootView;
             }
             else gearView?.Refresh();
@@ -266,6 +267,7 @@ public partial class MainWindow : Window
         recentWindow?.Close();
         orbUsesWindow?.Close();
         gearView?.Dispose();
+        if (monitor != null && lootView != null) monitor.GroundAppeared -= lootView.ObserveAppearance;
         lootView?.Dispose();
         gearView = null;
         lootView = null;

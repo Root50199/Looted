@@ -142,6 +142,7 @@ public sealed class GroundItem
 
 public sealed class GroundItemInfo
 {
+    public int Size { get; set; }
     public string Category { get; set; } = "";
     public List<string> ReforgeEquipment { get; set; } = [];
     public uint ItemId { get; set; }

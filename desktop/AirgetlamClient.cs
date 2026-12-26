@@ -115,7 +115,7 @@ public sealed class AirgetlamClient : IDisposable
         [EnumeratorCancellation] CancellationToken token)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(origin,
-            $"/api/v2/events?schemas=ItemNew,ItemUpdate,ItemRemove,ItemAmount,DungeonInfo,TradePartnerInfo,TradeInfo,TradeComplete,TradeCancelR&client={Uri.EscapeDataString(clientId)}"));
+            $"/api/v2/events?schemas=ItemNew,ItemUpdate,ItemRemove,ItemAmount,DungeonInfo,TradePartnerInfo,TradeInfo,TradeComplete,TradeCancelR,ItemAppears,EntitiesAppear&client={Uri.EscapeDataString(clientId)}"));
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);

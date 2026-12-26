@@ -19,6 +19,7 @@ public sealed class ObservationMonitor(AirgetlamClient api, Uri origin)
     public bool HasWarnings => Ground.Count == 0 || feedErrors.Count > 0 || Items.HistoryLimited || Items.InventoryWarnings.Count > 0 ||
         Ground.Any(s => s.Error.Length > 0 || s.State is null || s.State.UnavailableReason.Length > 0 || s.State.GroundLootTruncated);
     public event Action? Changed;
+    public event Action<CaptureClient, ObservationEvent>? GroundAppeared;
     public void Start() => running ??= RunAsync();
 
     private async Task RunAsync()
@@ -143,6 +144,13 @@ public sealed class ObservationMonitor(AirgetlamClient api, Uri origin)
                     (string Owner, string Partner, ulong Session)? trade = null;
                     await foreach (var entry in api.ItemEventsAsync(origin, id, token))
                     {
+                        if (entry.Schema is "ItemAppears" or "EntitiesAppear")
+                        {
+                            if (!token.IsCancellationRequested && entry.Kind == "packet" && entry.Direction == "inbound" &&
+                                entry.Status == "decoded" && clients.TryGetValue(id, out var observer))
+                                GroundAppeared?.Invoke(observer, entry);
+                            continue;
+                        }
                         if (entry.Kind is "ready" or "gap" or "capture_stopped" or "capture_started" ||
                             entry.Schema is "DungeonInfo" or "TradeComplete" or "TradeCancelR")
                             trade = null;

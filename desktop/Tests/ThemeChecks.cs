@@ -338,6 +338,41 @@ internal static class ThemeChecks
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly)!;
             floorSearch.Clear();
             renderGround.Invoke(loot, new object[] { true });
+            var appeared = DateTimeOffset.UtcNow;
+            foreach (var snap in originalSnapshots)
+            {
+                snap.State!.ServerTime = appeared.AddMilliseconds(-1);
+                loot.ObserveAppearance(snap.Client, new ObservationEvent {
+                    Schema = "ItemAppears", ObservedAt = appeared,
+                    Data = JsonSerializer.SerializeToElement(new { entity_id = "987", info = new { item_id = 987, item_name = "Fast drop", amount = 2 } })
+                });
+            }
+            renderGround.Invoke(loot, new object[] { true });
+            Check(!floorGrid.Items.OfType<GroundRow>().Any(r => r.EntityId == "987"), "An older poll cannot confirm pickup.");
+            foreach (var snap in originalSnapshots) snap.State!.ServerTime = appeared.AddMilliseconds(5);
+            loot.ObserveAppearance(originalSnapshots[0].Client, new ObservationEvent {
+                Schema = "EntitiesAppear", ObservedAt = appeared,
+                Data = JsonSerializer.SerializeToElement(new { items = new[] {
+                    new { entity_id = "100", info = new { item_id = 100 } },
+                    new { entity_id = "988", info = new { item_id = 988 } }
+                } })
+            });
+            renderGround.Invoke(loot, new object[] { true });
+            var fleeting = floorGrid.Items.OfType<GroundRow>().Single(r => r.EntityId == "987");
+            Check(fleeting.IsGone && fleeting.Quantity == 2 && fleeting.Character.Contains("other-capture") &&
+                floorGrid.Items.OfType<GroundRow>().Single(r => r.EntityId == "988").IsGone &&
+                !floorGrid.Items.OfType<GroundRow>().Single(r => r.EntityId == "100").IsGone,
+                "Instant pickups use the fade path once across clients and live items stay visible.");
+            renderGround.Invoke(loot, new object[] { true });
+            Check(floorGrid.Items.OfType<GroundRow>().Single(r => r.EntityId == "987").GoneAt == fleeting.GoneAt,
+                "Polling must not restart a drop's fade.");
+            var gone = (Dictionary<string, GroundRow[]>)typeof(LootView).GetField("goneRows",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(loot)!;
+            foreach (var key in new[] { "987", "988" })
+                gone[key] = gone[key].Select(r => r with { GoneAt = appeared.AddSeconds(-5) }).ToArray();
+            loot.Refresh();
+            Check(!floorGrid.Items.OfType<GroundRow>().Any(r => r.EntityId is "987" or "988"),
+                "Fast drops leave the list once their fade ends.");
             var firstDrop = originalSnapshots[0].State!.GroundLoot[0];
             var secondDrop = originalSnapshots[1].State!.GroundLoot[0];
             originalSnapshots[0].State!.GroundLoot.RemoveAt(0);
