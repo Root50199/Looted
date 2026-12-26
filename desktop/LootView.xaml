@@ -12,11 +12,12 @@
     </StackPanel>
     <Grid Grid.Row="1" Margin="0,0,0,10">
       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-      <ComboBox x:Name="ClientFilter" DisplayMemberPath="Label" SelectionChanged="FilterChanged" AutomationProperties.Name="Visible to character"/>
+      <ComboBox Style="{StaticResource CharacterSelector}" x:Name="ClientFilter" DisplayMemberPath="Label" SelectionChanged="FilterChanged" AutomationProperties.Name="Visible to character"/>
       <TextBox x:Name="ItemSearch" Grid.Column="1" Margin="10,0,0,0" TextChanged="FilterChanged" ToolTip="Search item name or ID" AutomationProperties.Name="Find a ground item"/>
     </Grid>
     <TextBlock x:Name="LootStatus" Grid.Row="2" Text="Connecting to Airgetlam..." TextWrapping="Wrap" Margin="0,0,0,10" MaxHeight="110"/>
-    <DataGrid x:Name="ItemsGrid" ColumnHeaderStyle="{StaticResource LootHeader}" HorizontalScrollBarVisibility="Auto" Grid.Row="3" IsReadOnly="True" RowStyle="{StaticResource ItemRows}" LoadingRow="AnimateGroundRow">
+    <ScrollViewer x:Name="TableViewport" Grid.Row="3" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Auto" Focusable="False">
+    <DataGrid x:Name="ItemsGrid" Width="{Binding ViewportWidth, ElementName=TableViewport}" ColumnHeaderStyle="{StaticResource LootHeader}" HorizontalScrollBarVisibility="Auto" IsReadOnly="True" RowStyle="{StaticResource ItemRows}" LoadingRow="AnimateGroundRow">
       <DataGrid.Columns>
         <DataGridTextColumn Header="Visible to" Binding="{Binding Character}" Width="1.3*" MinWidth="112">
           <DataGridTextColumn.ElementStyle>
@@ -39,6 +40,7 @@
         <DataGridTextColumn Header="Entity" Binding="{Binding EntityId}" Width="145" MinWidth="130"/>
       </DataGrid.Columns>
     </DataGrid>
+    </ScrollViewer>
     </Grid>
     <GridSplitter x:Name="ChestSplitter" Grid.Row="1" Height="8" HorizontalAlignment="Stretch"
                   ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" Visibility="Collapsed"

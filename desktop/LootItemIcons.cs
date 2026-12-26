@@ -16,6 +16,16 @@ internal static class LootItemIcons
         grid.Columns.RemoveAt(1);
         grid.Columns.Insert(1, CompactItemCell.Column("Item", "Name", text.Width, text.MinWidth,
             describe, item => icons.Load(origin.AbsoluteUri, item)));
+        // WPF measures horizontal overflow from the rows, so empty grids need a header extent.
+        void UpdateExtent()
+        {
+            grid.MinWidth = grid.HasItems ? 0 : 2 + grid.Columns
+                .Where(c => c.Visibility == System.Windows.Visibility.Visible)
+                .Sum(c => c.Width.IsAbsolute ? Math.Max(c.MinWidth, c.Width.Value) : c.MinWidth);
+        }
+        grid.Loaded += (_, _) => UpdateExtent();
+        ((System.Collections.Specialized.INotifyCollectionChanged)grid.Items).CollectionChanged += (_, _) => UpdateExtent();
+        UpdateExtent();
         grid.MinRowHeight = CompactItemCell.IconTileHeight + 6;
         grid.EnableRowVirtualization = true;
         VirtualizingPanel.SetVirtualizationMode(grid, VirtualizationMode.Recycling);

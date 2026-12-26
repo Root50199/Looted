@@ -17,11 +17,12 @@
     </DockPanel>
     <Grid Grid.Row="1" Margin="0,0,0,10">
       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-      <ComboBox x:Name="CharacterFilter" DisplayMemberPath="Label" SelectionChanged="FilterChanged" AutomationProperties.Name="Character filter"/>
+      <ComboBox Style="{StaticResource CharacterSelector}" x:Name="CharacterFilter" DisplayMemberPath="Label" SelectionChanged="FilterChanged" AutomationProperties.Name="Character filter"/>
       <TextBox x:Name="ItemSearch" Grid.Column="1" Margin="10,0,0,0" TextChanged="FilterChanged" ToolTip="Search item name or ID" AutomationProperties.Name="Find a recently observed item"/>
     </Grid>
     <TextBlock x:Name="StatusText" Grid.Row="2" TextWrapping="Wrap" MaxHeight="110" Margin="0,0,0,10"/>
-    <DataGrid x:Name="ItemsGrid" ColumnHeaderStyle="{StaticResource LootHeader}" HorizontalScrollBarVisibility="Auto" Grid.Row="3" IsReadOnly="True" RowStyle="{StaticResource ItemRows}">
+    <ScrollViewer x:Name="TableViewport" Grid.Row="3" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Auto" Focusable="False">
+    <DataGrid x:Name="ItemsGrid" Width="{Binding ViewportWidth, ElementName=TableViewport}" ColumnHeaderStyle="{StaticResource LootHeader}" HorizontalScrollBarVisibility="Auto" IsReadOnly="True" RowStyle="{StaticResource ItemRows}">
       <DataGrid.Columns>
         <DataGridTextColumn Header="Character" Binding="{Binding Character}" Width="SizeToCells" MinWidth="110" MaxWidth="160" ElementStyle="{StaticResource ItemCellText}"/>
         <DataGridTextColumn Header="Item" Binding="{Binding Name}" Width="2*" MinWidth="165" ElementStyle="{StaticResource ItemCellText}"/>
@@ -38,6 +39,7 @@
         </DataGridTemplateColumn>
       </DataGrid.Columns>
     </DataGrid>
+    </ScrollViewer>
     <TextBlock x:Name="Footnote" Grid.Row="4" Margin="0,10,0,0" FontSize="13" Foreground="#ADB7CB" TextWrapping="Wrap"/>
   </Grid>
 </UserControl>

@@ -233,10 +233,44 @@ internal static class ThemeChecks
                 panel.UpdateLayout();
                 var scroll = (ScrollViewer)table.Template.FindName("DG_ScrollViewer", table);
                 var headers = (FrameworkElement)scroll.Template.FindName("PART_ColumnHeadersPresenter", scroll);
+                if (width == 480 && table.HasItems)
+                {
+                    Check(scroll.ComputedHorizontalScrollBarVisibility == Visibility.Visible,
+                        "Populated grid exposes a scrollbar.");
+                    scroll.ScrollToRightEnd();
+                    panel.UpdateLayout();
+                    Check(scroll.HorizontalOffset > 0 && scroll.HorizontalOffset == scroll.ScrollableWidth,
+                        "Populated grid reaches final column.");
+                }
                 Check(headers.ActualHeight is > 0 and <= 45, $"Header height {headers.ActualHeight} at {width}.");
                 Check(table.Columns.All(c => c.ActualWidth >= 50), "Columns must remain readable after resizing.");
                 Check(table.ColumnHeaderStyle != null && table.HorizontalScrollBarVisibility == ScrollBarVisibility.Auto,
                     "Loot grids use compact headers and scroll when narrow.");
+            }
+            foreach (var (view, table) in new[] { ((UserControl)gear, gearGrid), (loot, floorGrid) })
+            {
+                var viewport = (ScrollViewer)view.FindName("TableViewport");
+                var oldRows = table.ItemsSource;
+                table.ItemsSource = null;
+                foreach (var width in new[] { 480, 1328, 680 })
+                {
+                    var size = new Size(width, 560);
+                    view.Measure(size);
+                    view.Arrange(new Rect(size));
+                    view.UpdateLayout();
+                    if (width == 1328)
+                    {
+                        Check(viewport.ScrollableWidth == 0, "No redundant scrollbar at full width.");
+                        continue;
+                    }
+                    Check(viewport.ComputedHorizontalScrollBarVisibility == Visibility.Visible,
+                        $"Empty {view.GetType().Name} exposes horizontal scrollbar at {width}.");
+                    viewport.ScrollToRightEnd();
+                    view.UpdateLayout();
+                    Check(viewport.HorizontalOffset > 0 && viewport.HorizontalOffset == viewport.ScrollableWidth,
+                        "Can scroll empty table to final header.");
+                }
+                table.ItemsSource = oldRows;
             }
             var snapshots = typeof(LootView).GetField("snapshots",
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
