@@ -16,9 +16,9 @@
       <TextBox x:Name="ItemSearch" Grid.Column="1" Margin="10,0,0,0" TextChanged="FilterChanged" ToolTip="Search item name or ID" AutomationProperties.Name="Find a ground item"/>
     </Grid>
     <TextBlock x:Name="LootStatus" Grid.Row="2" Text="Connecting to Airgetlam..." TextWrapping="Wrap" Margin="0,0,0,10" MaxHeight="110"/>
-    <DataGrid x:Name="ItemsGrid" Grid.Row="3" IsReadOnly="True" RowStyle="{StaticResource ItemRows}" LoadingRow="AnimateGroundRow">
+    <DataGrid x:Name="ItemsGrid" ColumnHeaderStyle="{StaticResource LootHeader}" HorizontalScrollBarVisibility="Auto" Grid.Row="3" IsReadOnly="True" RowStyle="{StaticResource ItemRows}" LoadingRow="AnimateGroundRow">
       <DataGrid.Columns>
-        <DataGridTextColumn Header="Visible to" Binding="{Binding Character}" Width="220">
+        <DataGridTextColumn Header="Visible to" Binding="{Binding Character}" Width="1.3*" MinWidth="112">
           <DataGridTextColumn.ElementStyle>
             <Style TargetType="TextBlock">
               <Setter Property="TextWrapping" Value="Wrap"/>
@@ -26,17 +26,17 @@
             </Style>
           </DataGridTextColumn.ElementStyle>
         </DataGridTextColumn>
-        <DataGridTextColumn Header="Item" Binding="{Binding Name}" Width="*" MinWidth="120"/>
-        <DataGridTextColumn Header="Qty" Binding="{Binding Quantity}" Width="55"/>
-        <DataGridTextColumn Header="Item ID" Binding="{Binding ItemId}" Width="85"/>
-        <DataGridTemplateColumn Header="Actions" Width="230">
+        <DataGridTextColumn Header="Item" Binding="{Binding Name}" Width="*" MinWidth="165"/>
+        <DataGridTextColumn Header="Qty" Binding="{Binding Quantity}" Width="55" MinWidth="54"/>
+        <DataGridTextColumn Header="Item ID" Binding="{Binding ItemId}" Width="85" MinWidth="80"/>
+        <DataGridTemplateColumn Header="Actions" Width="230" MinWidth="216">
           <DataGridTemplateColumn.CellTemplate><DataTemplate><StackPanel Orientation="Horizontal" Margin="2">
             <Button Content="{Binding IgnoreAction}" Click="IgnoreClicked" Padding="8,5"/>
             <Button Content="{Binding HighlightAction}" Click="HighlightClicked" Padding="8,5"/>
           </StackPanel></DataTemplate></DataGridTemplateColumn.CellTemplate>
         </DataGridTemplateColumn>
-        <DataGridTextColumn Header="Position" Binding="{Binding Position}" Width="160"/>
-        <DataGridTextColumn Header="Entity" Binding="{Binding EntityId}" Width="145"/>
+        <DataGridTextColumn Header="Position" Binding="{Binding Position}" Width="160" MinWidth="118"/>
+        <DataGridTextColumn Header="Entity" Binding="{Binding EntityId}" Width="145" MinWidth="130"/>
       </DataGrid.Columns>
     </DataGrid>
     </Grid>

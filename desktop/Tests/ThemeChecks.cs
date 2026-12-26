@@ -224,6 +224,20 @@ internal static class ThemeChecks
                 reforgeCell.ActualHeight >= 2 * reforgeCell.FontSize,
                 "The actual reforge cell vertically stacks both lines without clipping them to one line.");
             var floorGrid = (DataGrid)loot.FindName("ItemsGrid");
+            foreach (var (panel, table) in new[] { (content, gearGrid), ((Grid)loot.Content, floorGrid) })
+            foreach (var width in new[] { 940, 480, 1328 })
+            {
+                var size = new Size(width, 560);
+                panel.Measure(size);
+                panel.Arrange(new Rect(size));
+                panel.UpdateLayout();
+                var scroll = (ScrollViewer)table.Template.FindName("DG_ScrollViewer", table);
+                var headers = (FrameworkElement)scroll.Template.FindName("PART_ColumnHeadersPresenter", scroll);
+                Check(headers.ActualHeight is > 0 and <= 45, $"Header height {headers.ActualHeight} at {width}.");
+                Check(table.Columns.All(c => c.ActualWidth >= 50), "Columns must remain readable after resizing.");
+                Check(table.ColumnHeaderStyle != null && table.HorizontalScrollBarVisibility == ScrollBarVisibility.Auto,
+                    "Loot grids use compact headers and scroll when narrow.");
+            }
             var snapshots = typeof(LootView).GetField("snapshots",
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
                 ?? throw new InvalidOperationException("Ground snapshot fixture field not found.");

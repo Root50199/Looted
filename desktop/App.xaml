@@ -129,6 +129,14 @@
         </Setter.Value>
       </Setter>
     </Style>
+    <Style x:Key="LootHeader" TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
+      <Setter Property="Padding" Value="6,5"/>
+      <Setter Property="ContentTemplate">
+        <Setter.Value>
+          <DataTemplate><TextBlock Text="{Binding}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding}"/></DataTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <Style TargetType="DataGridCell">
       <Setter Property="Padding" Value="6"/>
       <Setter Property="BorderThickness" Value="0"/>

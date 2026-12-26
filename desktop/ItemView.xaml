@@ -21,17 +21,17 @@
       <TextBox x:Name="ItemSearch" Grid.Column="1" Margin="10,0,0,0" TextChanged="FilterChanged" ToolTip="Search item name or ID" AutomationProperties.Name="Find a recently observed item"/>
     </Grid>
     <TextBlock x:Name="StatusText" Grid.Row="2" TextWrapping="Wrap" MaxHeight="110" Margin="0,0,0,10"/>
-    <DataGrid x:Name="ItemsGrid" Grid.Row="3" IsReadOnly="True" RowStyle="{StaticResource ItemRows}">
+    <DataGrid x:Name="ItemsGrid" ColumnHeaderStyle="{StaticResource LootHeader}" HorizontalScrollBarVisibility="Auto" Grid.Row="3" IsReadOnly="True" RowStyle="{StaticResource ItemRows}">
       <DataGrid.Columns>
         <DataGridTextColumn Header="Character" Binding="{Binding Character}" Width="SizeToCells" MinWidth="110" MaxWidth="160" ElementStyle="{StaticResource ItemCellText}"/>
-        <DataGridTextColumn Header="Item" Binding="{Binding Name}" Width="2*" MinWidth="200" ElementStyle="{StaticResource ItemCellText}"/>
+        <DataGridTextColumn Header="Item" Binding="{Binding Name}" Width="2*" MinWidth="165" ElementStyle="{StaticResource ItemCellText}"/>
         <DataGridTextColumn x:Name="ScoreColumn" Header="Score" Binding="{Binding Score, StringFormat=G6}" Width="SizeToCells" MinWidth="70" MaxWidth="100" SortMemberPath="Score"/>
-        <DataGridTextColumn x:Name="ProfileColumn" Header="Profile" Binding="{Binding Profile}" Width="SizeToCells" MinWidth="145" MaxWidth="205" ElementStyle="{StaticResource ItemCellText}"/>
-        <DataGridTextColumn x:Name="LinesColumn" Header="Reforges" Binding="{Binding Lines}" Width="3*" MinWidth="300" ElementStyle="{StaticResource ItemCellText}"/>
+        <DataGridTextColumn x:Name="ProfileColumn" Header="Profile" Binding="{Binding Profile}" Width="SizeToCells" MinWidth="115" MaxWidth="205" ElementStyle="{StaticResource ItemCellText}"/>
+        <DataGridTextColumn x:Name="LinesColumn" Header="Reforges" Binding="{Binding Lines}" Width="3*" MinWidth="170" ElementStyle="{StaticResource ItemCellText}"/>
         <DataGridTextColumn Header="Item ID" Binding="{Binding ItemId}" Width="SizeToCells" MinWidth="80" MaxWidth="105"/>
         <DataGridTextColumn x:Name="SourceColumn" Header="Seen in" Binding="{Binding Source}" Width="100"/>
         <DataGridTextColumn Header="Observed" Binding="{Binding SeenAt, StringFormat={}{0:MM/dd/yy h:mm:ss tt}}" Width="SizeToCells" MinWidth="170"/>
-        <DataGridTemplateColumn Header="Ignore list" Width="105">
+        <DataGridTemplateColumn Header="Ignore list" Width="105" MinWidth="100">
           <DataGridTemplateColumn.CellTemplate><DataTemplate>
             <Button Content="{Binding IgnoreAction}" Click="IgnoreClicked" Padding="8,5" Margin="3"/>
           </DataTemplate></DataGridTemplateColumn.CellTemplate>
