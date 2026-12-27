@@ -34,15 +34,12 @@
         </DataGridTextColumn>
         <DataGridTextColumn Header="Item" Binding="{Binding Name}" Width="*" MinWidth="165"/>
         <DataGridTextColumn Header="Qty" Binding="{Binding Quantity}" Width="55" MinWidth="54"/>
-        <DataGridTextColumn Header="Item ID" Binding="{Binding ItemId}" Width="85" MinWidth="80"/>
         <DataGridTemplateColumn Header="Actions" Width="230" MinWidth="216">
           <DataGridTemplateColumn.CellTemplate><DataTemplate><StackPanel Orientation="Horizontal" Margin="2">
             <Button Content="{Binding IgnoreAction}" Click="IgnoreClicked" Padding="8,5"/>
             <Button Content="{Binding HighlightAction}" Click="HighlightClicked" Padding="8,5"/>
           </StackPanel></DataTemplate></DataGridTemplateColumn.CellTemplate>
         </DataGridTemplateColumn>
-        <DataGridTextColumn Header="Position" Binding="{Binding Position}" Width="160" MinWidth="118"/>
-        <DataGridTextColumn Header="Entity" Binding="{Binding EntityId}" Width="145" MinWidth="130"/>
       </DataGrid.Columns>
     </DataGrid>
     </ScrollViewer>

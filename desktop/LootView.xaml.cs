@@ -256,7 +256,7 @@ public partial class LootView : UserControl, IDisposable
         if (ItemsGrid.ItemsSource is not IReadOnlyList<GroundRow> previous || !previous.SequenceEqual(displayed))
             ItemsGrid.ItemsSource = displayed;
         LootStatus.Text = snapshots.Count == 0 ? "No capture clients detected. Start capture in Airgetlam."
-            : $"{condensed.Count} observed items / {snapshots.Count} clients / Updated {DateTime.Now:MM/dd/yy h:mm:ss tt}";
+            : $"{condensed.Count} items / {snapshots.Count} clients / Updated {DateTime.Now:MM/dd/yy h:mm:ss tt}";
         if (warnings.Count > 0) LootStatus.Text += "\n" + string.Join("\n", warnings);
         LootStatus.Foreground = warnings.Count > 0 ? Brushes.LightSalmon : Brushes.LightGreen;
     }

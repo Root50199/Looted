@@ -285,9 +285,9 @@ internal static class ThemeChecks
                     view.Measure(size);
                     view.Arrange(new Rect(size));
                     view.UpdateLayout();
-                    if (width == 1328)
+                    if (width == 1328 || (width == 680 && table == floorGrid))
                     {
-                        Check(viewport.ScrollableWidth == 0, "No redundant scrollbar at full width.");
+                        Check(viewport.ScrollableWidth == 0, "No redundant scrollbar when the remaining columns fit.");
                         continue;
                     }
                     Check(viewport.ComputedHorizontalScrollBarVisibility == Visibility.Visible,

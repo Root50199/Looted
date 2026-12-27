@@ -29,9 +29,7 @@
         <DataGridTextColumn x:Name="ScoreColumn" Header="Score" Binding="{Binding Score, StringFormat=G6}" Width="SizeToCells" MinWidth="70" MaxWidth="100" SortMemberPath="Score"/>
         <DataGridTextColumn x:Name="ProfileColumn" Header="Profile" Binding="{Binding Profile}" Width="SizeToCells" MinWidth="115" MaxWidth="205" ElementStyle="{StaticResource ItemCellText}"/>
         <DataGridTextColumn x:Name="LinesColumn" Header="Reforges" Binding="{Binding Lines}" Width="3*" MinWidth="170" ElementStyle="{StaticResource ItemCellText}"/>
-        <DataGridTextColumn Header="Item ID" Binding="{Binding ItemId}" Width="SizeToCells" MinWidth="80" MaxWidth="105"/>
         <DataGridTextColumn x:Name="SourceColumn" Header="Seen in" Binding="{Binding Source}" Width="100"/>
-        <DataGridTextColumn Header="Observed" Binding="{Binding SeenAt, StringFormat={}{0:MM/dd/yy h:mm:ss tt}}" Width="SizeToCells" MinWidth="170"/>
         <DataGridTemplateColumn Header="Ignore list" Width="105" MinWidth="100">
           <DataGridTemplateColumn.CellTemplate><DataTemplate>
             <Button Content="{Binding IgnoreAction}" Click="IgnoreClicked" Padding="8,5" Margin="3"/>
