@@ -24,6 +24,7 @@ public partial class MainWindow
 
     private void EditDropSounds(object sender,RoutedEventArgs e)
     {
+        SettingsMenu.IsOpen=false;
         if(dirty && !Save()){MessageBox.Show(this,SaveStatus.Text,"Check settings");return;}
         var dialog=new Window { Owner=this,Title="Looted · Drop sounds",Width=700,Height=660,
             MinWidth=485,MinHeight=520,WindowStartupLocation=WindowStartupLocation.CenterOwner };

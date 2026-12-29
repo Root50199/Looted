@@ -44,6 +44,10 @@ public partial class MainWindow : Window
         this.airgetlam = airgetlam ?? new AirgetlamClient();
         windowSizeStore = new WindowSizeStore(store.Path);
         InitializeComponent();
+        AlwaysOnTop.SetBinding(CheckBox.IsCheckedProperty, new System.Windows.Data.Binding(nameof(Topmost))
+        {
+            Source = this, Mode = System.Windows.Data.BindingMode.TwoWay
+        });
         AppVersionLabel.Text = $"  ver. {typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}";
         MinimizeButton.Click += (_, _) => WindowState = WindowState.Minimized;
         MaximizeButton.Click += (_, _) => WindowState = WindowState == WindowState.Maximized
@@ -122,10 +126,26 @@ public partial class MainWindow : Window
 
     internal void RestoreFromTray() => tray.Restore();
 
-    private void ToggleConnection(object sender, RoutedEventArgs e)
+    private void ToggleConnection(object sender, RoutedEventArgs e) => SettingsMenu.IsOpen = !SettingsMenu.IsOpen;
+
+    private void SettingsOpened(object sender, EventArgs e)
     {
-        ConnectionSettings.Visibility = ConnectionSettings.Visibility == Visibility.Visible
-            ? Visibility.Collapsed : Visibility.Visible;
+        // Outside clicks dismiss the popup. Avoid reopening it on the same gear click.
+        ConnectionGear.IsHitTestVisible = false;
+        AlwaysOnTop.Focus();
+    }
+
+    private void SettingsClosed(object sender, EventArgs e)
+    {
+        ConnectionGear.IsHitTestVisible = true;
+    }
+
+    private void SettingsKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key != System.Windows.Input.Key.Escape) return;
+        e.Handled = true;
+        SettingsMenu.IsOpen = false;
+        ConnectionGear.Focus();
     }
 
     private void ResizeOrbs(object sender, System.Windows.Controls.Primitives.DragDeltaEventArgs e)

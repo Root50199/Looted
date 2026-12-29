@@ -54,21 +54,30 @@
                  ToolTip="{Binding Text, ElementName=ConnectionStatus}" AutomationProperties.Name="{Binding Text, ElementName=ConnectionStatus}"/>
       </StackPanel>
     </DockPanel>
-    <Grid x:Name="ConnectionSettings" Visibility="Collapsed" Grid.Row="1" Margin="0,0,0,8">
-      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-      <StackPanel Grid.Row="1" Grid.ColumnSpan="4" Orientation="Horizontal" Margin="0,8,0,0">
-        <CheckBox x:Name="AlwaysOnTop" VerticalAlignment="Center" Content="Always on top" IsChecked="{Binding Topmost, RelativeSource={RelativeSource AncestorType=Window}, Mode=TwoWay}"/>
-        <Button x:Name="DropSoundButton" Content="Drop sounds…" Margin="16,0,0,0" Click="EditDropSounds"/>
-      </StackPanel>
-      <TextBlock Text="Airgetlam" VerticalAlignment="Center" Margin="0,0,12,0"/>
-      <TextBox x:Name="ServiceUrl" Grid.Column="1" TextChanged="SettingsChanged" AutomationProperties.Name="Airgetlam URL"/>
-      <Button x:Name="ConnectButton" Grid.Column="2" Content="Connect / Refresh" Click="ConnectClicked"/>
-      <Button x:Name="DiscoverButton" Grid.Column="3" Content="Find on LAN" Click="DiscoverClicked"/>
-    </Grid>
-    <ScrollViewer Grid.Row="2" Visibility="{Binding Visibility, ElementName=ConnectionSettings}" VerticalScrollBarVisibility="Auto" MaxHeight="96" Margin="0,0,0,8">
-      <TextBlock x:Name="ConnectionStatus" Foreground="Gold" Text="Connecting..." TextWrapping="Wrap"/>
-    </ScrollViewer>
+    <Popup x:Name="SettingsMenu" PlacementTarget="{Binding ElementName=ConnectionGear}"
+           Placement="Bottom" VerticalOffset="5" StaysOpen="False" AllowsTransparency="True"
+           Opened="SettingsOpened" Closed="SettingsClosed">
+      <Border Background="#151F30" BorderBrush="#465770" BorderThickness="1" CornerRadius="8" Padding="18" Width="420"
+              TextElement.Foreground="#EDF0F7" TextElement.FontSize="16" PreviewKeyDown="SettingsKeyDown">
+        <Grid x:Name="ConnectionSettings">
+          <StackPanel>
+            <TextBlock Text="Settings" FontWeight="SemiBold" FontSize="20" Margin="0,0,0,14"/>
+            <CheckBox x:Name="AlwaysOnTop" Content="Always on top" Margin="0,0,0,12"/>
+            <Button x:Name="DropSoundButton" Content="Drop sounds…" HorizontalContentAlignment="Left" Click="EditDropSounds"/>
+            <Border Height="1" Background="#37465D" Margin="0,16"/>
+            <TextBlock Text="Airgetlam connection" FontWeight="SemiBold" Margin="0,0,0,8"/>
+            <TextBox x:Name="ServiceUrl" TextChanged="SettingsChanged" AutomationProperties.Name="Airgetlam URL"/>
+            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+              <Button x:Name="ConnectButton" Content="Connect / Refresh" Click="ConnectClicked"/>
+              <Button x:Name="DiscoverButton" Content="Find on LAN" Margin="8,0,0,0" Click="DiscoverClicked"/>
+            </StackPanel>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="96" Margin="0,10,0,0">
+              <TextBlock x:Name="ConnectionStatus" Foreground="Gold" Text="Connecting..." TextWrapping="Wrap"/>
+            </ScrollViewer>
+          </StackPanel>
+        </Grid>
+      </Border>
+    </Popup>
     <Expander x:Name="OrbSection" Grid.Row="3" IsExpanded="True" Foreground="#EDF0F7" Margin="0,0,0,4">
       <Expander.Header>
         <StackPanel Orientation="Horizontal">

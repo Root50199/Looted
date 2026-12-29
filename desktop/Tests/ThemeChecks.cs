@@ -574,9 +574,15 @@ internal static class ThemeChecks
             Check(!connection.IsVisible && !status.IsVisible && ((FrameworkElement)window.FindName("ConnectionDot")).IsVisible, "Only the connection dot starts visible.");
             var soundButton=(Button)window.FindName("DropSoundButton");
             var pin=(CheckBox)window.FindName("AlwaysOnTop");
+            window.UpdateLayout();
+            var lootHeight=gearHost.ActualHeight;
             Check(!soundButton.IsVisible && !pin.IsVisible,"Sound and pin controls start hidden.");
             gear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             window.UpdateLayout();
+            Check(Math.Abs(gearHost.ActualHeight-lootHeight)<1 && PresentationSource.FromVisual(pin)!=PresentationSource.FromVisual(window), "Settings float above the live lists.");
+            pin.IsChecked=true;
+            Check(window.Topmost,"Popup pin controls the main window.");
+            pin.IsChecked=false;
             Check(soundButton.IsVisible && pin.IsVisible,"Gear exposes both controls.");
             Check(connection.IsVisible && status.IsVisible, "Gear opens connection settings.");
             gear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
