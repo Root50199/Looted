@@ -40,6 +40,7 @@ public partial class MainWindow : Window
     {
         this.store = store;
         this.settings = settings;
+        Closed+=(_,_)=>dropSounds.Dispose();
         this.airgetlam = airgetlam ?? new AirgetlamClient();
         windowSizeStore = new WindowSizeStore(store.Path);
         InitializeComponent();
@@ -237,6 +238,8 @@ public partial class MainWindow : Window
                 lootView = new LootView(airgetlam, origin, () => settings.IgnoredItemIds,
                     () => settings.HighlightedItemIds, ChangeItemRule);
                 GearHost.Content = gearView;
+                lootView.DropObserved += DropSeen;
+                dropSounds.Error=text=>{SaveStatus.Text=text; SaveStatus.Foreground=Brushes.LightSalmon;};
                 monitor.GroundAppeared += lootView.ObserveAppearance;
                 LootHost.Content = lootView;
             }

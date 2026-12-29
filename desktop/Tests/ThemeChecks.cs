@@ -32,6 +32,12 @@ internal static class ThemeChecks
         app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
         using var api = new AirgetlamClient();
         var scratch = System.IO.Directory.CreateTempSubdirectory("looted-theme-");
+        if(Environment.GetEnvironmentVariable("LOOTED_TEST_ITEMDB") is { } database)
+        {
+            var items=DropCatalog.Read(database);
+            Console.WriteLine($"Loaded {items.Count} item names.");
+            Check(items.Count>1000 && items.ContainsKey(5000000),"Real split item database");
+        }
         var main = new MainWindow(new SettingsStore(System.IO.Path.Combine(scratch.FullName, "settings.json")), new Settings());
         var actions = new List<(uint Id, bool Highlight)>();
         var floorIgnored = new List<uint> { 200 };
@@ -336,8 +342,11 @@ internal static class ThemeChecks
             var originalSnapshots = (ClientLoot[])snapshots.GetValue(loot)!;
             var renderGround = typeof(LootView).GetMethod("Render",
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly)!;
+            var drops=new List<uint>();
+            loot.DropObserved+=(id,_,fresh)=>{if(fresh)drops.Add(id);};
             floorSearch.Clear();
             renderGround.Invoke(loot, new object[] { true });
+            Check(drops.Count==0,"Do not alert for initial ground items.");
             var appeared = DateTimeOffset.UtcNow;
             foreach (var snap in originalSnapshots)
             {
@@ -358,6 +367,8 @@ internal static class ThemeChecks
                 } })
             });
             renderGround.Invoke(loot, new object[] { true });
+            loot.Refresh();
+            Check(drops.SequenceEqual(new uint[]{987,988}),"One alert per entity across observers, instant pickups and grid refreshes.");
             var fleeting = floorGrid.Items.OfType<GroundRow>().Single(r => r.EntityId == "987");
             Check(fleeting.IsGone && fleeting.Quantity == 2 && fleeting.Character.Contains("other-capture") &&
                 floorGrid.Items.OfType<GroundRow>().Single(r => r.EntityId == "988").IsGone &&

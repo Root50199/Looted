@@ -13,6 +13,9 @@ public sealed class Settings
     public HashSet<string> IgnoredGearEntities { get; set; } = [];
     public List<uint> IgnoredItemIds { get; set; } = [];
     public List<uint> HighlightedItemIds { get; set; } = [];
+    public Dictionary<uint,string> DropSounds {get;set;}=[];
+    public Dictionary<uint,string> DropNames {get;set;}=[];
+    public string DropDatabase {get;set;}="";
     public HighlightSettings Highlights { get; set; } = new();
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
 }

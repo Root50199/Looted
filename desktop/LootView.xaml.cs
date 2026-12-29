@@ -26,6 +26,18 @@ public partial class LootView : UserControl, IDisposable
     private IReadOnlyList<GroundRow> lastObserved = [];
     private readonly Dictionary<string, GroundRow[]> goneRows = new(StringComparer.Ordinal);
     private readonly Dictionary<(string Client, string Entity), GroundItem> pendingDrops = [];
+    public event Action<uint,string,bool>? DropObserved;
+    private readonly HashSet<(string Entity,uint Item)> announced=[];
+    private readonly Queue<(string Entity,uint Item)> order=[];
+    private readonly HashSet<(string Client,string Character)> initialized=[];
+    private void ObserveDrop(GroundItem item,bool fresh)
+    {
+        var key=(item.EntityId,item.Info.ItemId);
+        if(item.Info.ItemId==0 || !ulong.TryParse(item.EntityId,out var entity) || entity==0 || !announced.Add(key))return;
+        order.Enqueue(key);
+        if(order.Count>32768)announced.Remove(order.Dequeue());
+        DropObserved?.Invoke(item.Info.ItemId,item.Info.DisplayName,fresh);
+    }
     private bool updating;
 
     public void ObserveAppearance(CaptureClient observer, ObservationEvent entry)
@@ -42,6 +54,7 @@ public partial class LootView : UserControl, IDisposable
             item.CharacterId = observer.CharacterId;
             item.PositionKnown = item.Info.Size >= 57;
             pendingDrops[(observer.Id, item.EntityId)] = item;
+            ObserveDrop(item,true);
         }
         if (entry.Schema == "ItemAppears") Add(entry.Data);
         else if (entry.Data.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
@@ -178,6 +191,11 @@ public partial class LootView : UserControl, IDisposable
                 return new GroundRow(snapshot.Client.Id, character, item.Info.DisplayName, item.Info.Amount,
                     item.Info.ItemId, position, item.EntityId, highlightedIds.Contains(item.Info.ItemId),
                     ignoredIds.Contains(item.Info.ItemId), string.Join(",", item.Info.Colors ?? []), item.Info.Category);
+            }
+            if(observed && !state.GroundLootTruncated)
+            {
+                bool fresh=!initialized.Add((snapshot.Client.Id,snapshot.Client.CharacterId));
+                foreach(var item in state.GroundLoot)ObserveDrop(item,fresh);
             }
             rows.AddRange(state.GroundLoot.Select(ToRow));
             if (observed && !state.GroundLootTruncated && pendingDrops.Count != 0)

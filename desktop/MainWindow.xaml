@@ -47,6 +47,7 @@
       <Button x:Name="ConnectionGear" WindowChrome.IsHitTestVisibleInChrome="True" DockPanel.Dock="Right" Content="&#xE713;" FontFamily="Segoe MDL2 Assets"
               FontSize="18" Padding="8" Margin="12,0,0,0" ToolTip="Connection settings"
               AutomationProperties.Name="Connection settings" Click="ToggleConnection"/>
+      <Button DockPanel.Dock="Right" Content="Drop sounds…" WindowChrome.IsHitTestVisibleInChrome="True" Margin="10,0,0,0" Click="EditDropSounds"/>
       <CheckBox DockPanel.Dock="Right" Content="Always on top" WindowChrome.IsHitTestVisibleInChrome="True" IsChecked="{Binding Topmost, RelativeSource={RelativeSource AncestorType=Window}, Mode=TwoWay}"/>
       <StackPanel Orientation="Horizontal">
         <TextBlock FontSize="24" FontWeight="SemiBold"><Run Text="Looted"/><Run x:Name="AppVersionLabel" FontSize="10" Foreground="#98A6BB" FontWeight="Normal"/></TextBlock>
