@@ -37,6 +37,27 @@ void Check(bool condition, string message)
     checks++;
     if (!condition) throw new InvalidOperationException(message);
 }
+void CheckRequests(List<string> requests, int count, string expected)
+{
+    var unexpected = requests.FirstOrDefault(q => q != expected);
+    Check(requests.Count == count && unexpected == null,
+        $"Expected {count} requests to {expected}, saw {requests.Count}. Unexpected request: {unexpected}");
+}
+
+async Task CheckValidation(Task operation, bool shouldReject, string scenario)
+{
+    bool rejected = false;
+    try { await operation; }
+    catch (InvalidDataException) { rejected = true; }
+    Check(rejected == shouldReject, $"{scenario}: expected rejection = {shouldReject}.");
+}
+
+async Task CheckReady(IAsyncEnumerable<ObservationEvent> stream, string message)
+{
+    await using var events = stream.GetAsyncEnumerator();
+    Check(await events.MoveNextAsync() && events.Current.Kind == "ready", message);
+}
+
 void Invalid(Action action, string message)
 {
     bool rejected = false;
@@ -83,12 +104,15 @@ try
         "Max-rank flags remain independent by slot.");
     store.Save(settings);
     Check(File.ReadAllText(path + ".before-native.bak") == legacy, "First native save preserves original file backup.");
-    Check(!File.ReadAllText(path).Contains("multipliers") && File.ReadAllText(path).Contains("\"future\": \"keep\""),
+    var savedJson = File.ReadAllText(path);
+    Check(!savedJson.Contains("multipliers") && savedJson.Contains("\"future\": \"keep\""),
         "Obsolete multipliers are removed without discarding unknown preference fields.");
-    Check(store.Load().Preferences["Head"]["shared"][12].Importance == 4 && !settings.Highlights.Masterwork &&
-        settings.IgnoredItemIds.SequenceEqual(new uint[] { 1001, 1002 }), "Saved priorities, ignores and highlights survive round trip.");
-    Check(store.Load().Preferences["Head"]["equipment:Helm"][12].Importance == 1 &&
-        store.Load().Preferences["Body"]["shared"][12].Importance == 2, "Same effect retains independent sublist and slot priorities.");
+    var restored = store.Load();
+    Check(restored.Highlights is { Masterwork: false, Figures: true } &&
+        restored.IgnoredItemIds.SequenceEqual(new uint[] { 1001, 1002 }), "Saved ignores and highlights survive round trip.");
+    Check(restored.Preferences["Head"]["shared"][12].Importance == 4 &&
+        restored.Preferences["Head"]["equipment:Helm"][12].Importance == 1 &&
+        restored.Preferences["Body"]["shared"][12].Importance == 2, "Same effect retains independent sublist and slot priorities.");
     byte[] valid = File.ReadAllBytes(path);
     settings.Slots.Add("head");
     Invalid(() => store.Save(settings), "Invalid duplicate slots are rejected.");
@@ -133,7 +157,9 @@ try
     Check(body.Single(l => l.Id == "equipment:ClothArmorComm").Effects.Single().Id == 1013 &&
         body.Single(l => l.Id == "equipment:ClothArmor").Effects.Count == 0, "Commerce-only effect remains separate.");
 
-    foreach (string stateKind in new[] { "healthy", "missing-name", "removed", "degraded", "stopped", "identity-conflict", "capture-error", "mismatched", "unsupported", "bad-chests", "error" })
+    var lootQueries = new List<string>();
+    string[] states = [ "healthy", "missing-name", "removed", "degraded", "stopped", "identity-conflict", "capture-error", "mismatched", "unsupported", "bad-chests", "error"];
+    foreach (string stateKind in states)
     {
         using var api = new AirgetlamClient(new FixtureHandler(request =>
         {
@@ -143,8 +169,7 @@ try
                 return """{"version":2,"clients":[{"id":"client|192.0.2.1","character_id":"123","name":""}]}""";
             if (request.RequestUri?.AbsolutePath == "/api/v2/clients")
                 return """{"version":2,"clients":[{"id":"client|192.0.2.1","name":"Character"}]}""";
-            Check(request.RequestUri?.Query.Contains("topics=loot") == true &&
-                request.RequestUri.Query.Contains("client=client%7C192.0.2.1"), "Loot query scopes the exact client.");
+            lootQueries.Add(request.RequestUri!.PathAndQuery);
             if (stateKind == "error") throw new HttpRequestException("test outage");
             string item = """[{"entity_id":"9007199254740993","client_id":"client|192.0.2.1","info":{"item_id":4001,"amount":2}}]""";
             return JsonSerializer.Serialize(new
@@ -171,6 +196,8 @@ try
         if (stateKind is "error" or "mismatched" or "unsupported" or "bad-chests") Check(result.Error.Length > 0, $"{stateKind} surfaces an explicit error.");
     }
 
+    CheckRequests(lootQueries, states.Length, "/api/v2/state?topics=loot&client=client%7C192.0.2.1");
+
     foreach (string invalidCatalog in new[]
     {
         """{"version":1,"effects":[{"id":12},{"id":12}],"equipment":[]}""",
@@ -179,10 +206,8 @@ try
     })
     {
         using var api = new AirgetlamClient(new FixtureHandler(_ => invalidCatalog));
-        bool rejected = false;
-        try { await api.CatalogAsync(new Uri("http://localhost:8318"), CancellationToken.None); }
-        catch (InvalidDataException) { rejected = true; }
-        Check(rejected, "Malformed catalog cannot crash native grouping or alias effect preferences.");
+        await CheckValidation(api.CatalogAsync(new Uri("http://localhost:8318"), CancellationToken.None),
+            true, $"Malformed catalog {invalidCatalog}");
     }
 
     var floorA = new GroundRow("capture-a", "Character A", "Same item type", 2, 4001, "1: 20, 30",
@@ -218,15 +243,20 @@ try
     Check(orbTracker.OrbRows().Single() is { Tradable: "3+", Untradable: "13+", Status: "4 orb(s) have unknown tradeability." },
         "Orb counts combine both untradable variants while identifying unknown tradeability.");
     var sampleOrbs = new ItemTracking();
+    List<PrivateItem> OrbStacks() =>
+        [Orb("21", 5120169, 1, "tradable_untagged"), Orb("22", 5120168, 2, "untradable"),
+         Orb("23", 5120174, 10, "untradable")];
     sampleOrbs.ApplyInventory(characterA, new InventorySnapshot
     {
         ClientId = characterA.Id, CharacterId = characterA.CharacterId, ServerTime = orbTime,
         Complete = true, AmountsComplete = true,
-        Items = [Orb("21", 5120169, 1, "tradable_untagged"), Orb("22", 5120168, 2, "untradable"),
-            Orb("23", 5120174, 10, "untradable")]
+        Items = OrbStacks()
     });
-    Check(sampleOrbs.OrbRows().Single() is { Tradable: "1", Untradable: "12", Status: "" },
-        "Casey's observed stacks must total one tradable and twelve untradable orbs.");
+    var carried = sampleOrbs.OrbRows().Single();
+    Check(carried is { Tradable: "1", Untradable: "12", Status: "", HasTradableOrbs: true },
+        "Known stacks combine both untradable variants and allow a positive tradable count to flash.");
+    Check(carried is { Used: "N/A", UsageStatus.Length: > 0 },
+        "Missing producer support does not look like zero lifetime use.");
     var zeroOrbs = new ItemTracking();
     var verifiedAt = DateTimeOffset.UtcNow;
     var secondPath = new CaptureClient { Id = "other-sample-path", CharacterId = characterA.CharacterId, Name = characterA.Name };
@@ -245,20 +275,17 @@ try
     zeroOrbs.InvalidateInventory(characterA.Id, "Capture interrupted");
     Check(zeroOrbs.OrbRows().Single() is { Tradable: "0", Untradable: "0", HasTradableOrbs: false, Status.Length: > 0 },
         "Retained counts display without tildes and keep their verification status.");
-    Check(sampleOrbs.OrbRows().Single().HasTradableOrbs, "Positive tradable counts are eligible to flash.");
-    Check(sampleOrbs.OrbRows().Single() is { Used: "N/A", UsageStatus.Length: > 0 },
-        "Missing producer support does not look like zero lifetime use.");
     sampleOrbs.ApplyInventory(characterA, new InventorySnapshot
     {
         ClientId = characterA.Id, CharacterId = characterA.CharacterId, ServerTime = orbTime.AddMilliseconds(1),
         Complete = true, AmountsComplete = true,
-        Items = [Orb("21", 5120169, 1, "tradable_untagged"), Orb("22", 5120168, 2, "untradable"),
-            Orb("23", 5120174, 10, "untradable")],
+        Items = OrbStacks(),
         ShineseekerOrbUsage = new() { Total = 54, UnknownEntries = 1, Since = orbTime,
             Reason = "Observed history only." }
     });
-    Check(sampleOrbs.OrbRows().Single() is { Used: "54", Tradable: "1", Untradable: "12" } &&
-        sampleOrbs.OrbRows().Single().Details.Contains("1 entries have unverified"),
+    var withHistory = sampleOrbs.OrbRows().Single();
+    Check(withHistory is { Used: "54", Tradable: "1", Untradable: "12" } &&
+        withHistory.Details.Contains("1 entries have unverified"),
         "Observed use totals and excluded uncertain entries remain separate from carried orbs.");
     var rememberedOrbs = new ItemTracking();
     var reusedClient = new CaptureClient { Id = characterA.Id, CharacterId = "9007199254740995", Name = characterA.Name };
@@ -1159,50 +1186,50 @@ try
         unknownDungeonErrors.Single().Contains("Conflicting IMRSS"),
         "Unknown dungeon lock state is explicitly reported, not guessed to be unlocked.");
 
+    var historyQueries = new List<string>();
     foreach (bool duplicate in new[] { false, true })
     {
         using var api = new AirgetlamClient(new FixtureHandler(request =>
         {
-            Check(request.RequestUri!.PathAndQuery == "/api/v2/players?orb_usage=true",
-                "Remembered orb uses come from character history, not current capture-client identities.");
+            historyQueries.Add(request.RequestUri!.PathAndQuery);
             return JsonSerializer.Serialize(duplicate ? new[] { savedOrbHistory[0], savedOrbHistory[0] } : savedOrbHistory,
                 SettingsStore.JsonOptions);
         }));
-        bool rejected = false;
-        try { await api.OrbHistoryAsync(new Uri("http://localhost:8318"), CancellationToken.None); }
-        catch (InvalidDataException) { rejected = true; }
-        Check(rejected == duplicate, "Remembered orb-use responses reject duplicate character IDs.");
+        await CheckValidation(api.OrbHistoryAsync(new Uri("http://localhost:8318"), CancellationToken.None),
+            duplicate, "Duplicate orb history");
     }
 
+    CheckRequests(historyQueries, 2, "/api/v2/players?orb_usage=true");
+
+    var inventoryQueries = new List<string>();
     foreach (bool mismatched in new[] { false, true })
     {
         using var api = new AirgetlamClient(new FixtureHandler(request =>
         {
-            Check(request.RequestUri!.AbsolutePath == "/api/v2/inventory" &&
-                request.RequestUri.Query.Contains("client=capture-a"), "Inventory baselines scope the exact capture client.");
+            inventoryQueries.Add(request.RequestUri!.PathAndQuery);
             return JsonSerializer.Serialize(new InventorySnapshot
             {
                 Version = 2, ClientId = mismatched ? "another-client" : characterA.Id, CharacterId = characterA.CharacterId,
                 ServerTime = DateTimeOffset.UtcNow, Complete = false, Reason = "Log in again.", Items = []
             }, SettingsStore.JsonOptions);
         }));
-        bool rejected = false;
-        try { await api.InventoryAsync(new Uri("http://localhost:8318"), characterA.Id, CancellationToken.None); }
-        catch (InvalidDataException) { rejected = true; }
-        Check(rejected == mismatched, "Inventory snapshot client attribution is validated before comparison.");
+        await CheckValidation(api.InventoryAsync(new Uri("http://localhost:8318"), characterA.Id, CancellationToken.None),
+            mismatched, "Inventory client mismatch");
     }
+
+    CheckRequests(inventoryQueries, 2, "/api/v2/inventory?client=capture-a");
 
     var eventOptions = new JsonSerializerOptions(SettingsStore.JsonOptions)
     {
         WriteIndented = false,
         DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault
     };
+    var eventQueries = new List<string>();
     foreach (string clientId in new[] { characterA.Id, "wrong-client" })
     {
         using var api = new AirgetlamClient(new FixtureHandler(request =>
         {
-            Check(request.RequestUri!.Query.Contains("schemas=ItemNew,ItemUpdate,ItemRemove,ItemAmount") && request.RequestUri.Query.Contains("client=capture-a"),
-                "Inventory event requests filter schemas and scope the exact capture client.");
+            eventQueries.Add(request.RequestUri!.PathAndQuery);
             return JsonSerializer.Serialize(new ObservationEvent
             {
                 Version = 2, ClientId = clientId, Kind = "ready", ObservedAt = DateTimeOffset.UtcNow
@@ -1228,13 +1255,13 @@ try
             "NDJSON item events validate client attribution before exposing observations.");
     }
 
+    CheckRequests(eventQueries, 2, "/api/v2/events?schemas=ItemNew,ItemUpdate,ItemRemove,ItemAmount," +
+        "DungeonInfo,TradePartnerInfo,TradeInfo,TradeComplete,TradeCancelR,ItemAppears,EntitiesAppear&client=capture-a");
+
     using (var compat = new AirgetlamClient(new LegacyViewerHandler()))
     {
-        await foreach (var entry in compat.ItemEventsAsync(new Uri("http://localhost:8318"), "capture-a", CancellationToken.None))
-        {
-            Check(entry.Kind == "ready", "Unsupported drop events must not disable inventory.");
-            break;
-        }
+        await CheckReady(compat.ItemEventsAsync(new Uri("http://localhost:8318"), "capture-a", CancellationToken.None),
+            "Unsupported drop events must still yield a ready inventory stream.");
     }
 
     if (args.Contains("--observations"))
@@ -1267,11 +1294,8 @@ try
             fixtureCatalog, out _).All(row => !liveSpirits.Contains((row.CharacterId, row.EntityId))),
             "Real spirit weapons stay out of New Gear even when their item types are explicitly highlighted.");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-        await foreach (var entry in api.ItemEventsAsync(new Uri("http://127.0.0.1:8318"), clients[0].Client.Id, timeout.Token))
-        {
-            Check(entry.Kind == "ready", "The live client-scoped item stream opens with a validated ready event.");
-            break;
-        }
+        await CheckReady(api.ItemEventsAsync(new Uri("http://127.0.0.1:8318"), clients[0].Client.Id, timeout.Token),
+            "The live client-scoped item stream opens with a validated ready event.");
     }
 
     if (args.Contains("--live"))
