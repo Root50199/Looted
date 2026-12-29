@@ -572,8 +572,12 @@ internal static class ThemeChecks
             var connection = (Grid)window.FindName("ConnectionSettings");
             var status = (TextBlock)window.FindName("ConnectionStatus");
             Check(!connection.IsVisible && !status.IsVisible && ((FrameworkElement)window.FindName("ConnectionDot")).IsVisible, "Only the connection dot starts visible.");
+            var soundButton=(Button)window.FindName("DropSoundButton");
+            var pin=(CheckBox)window.FindName("AlwaysOnTop");
+            Check(!soundButton.IsVisible && !pin.IsVisible,"Sound and pin controls start hidden.");
             gear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             window.UpdateLayout();
+            Check(soundButton.IsVisible && pin.IsVisible,"Gear exposes both controls.");
             Check(connection.IsVisible && status.IsVisible, "Gear opens connection settings.");
             gear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             window.UpdateLayout();

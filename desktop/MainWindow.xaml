@@ -45,10 +45,8 @@
         <Button x:Name="CloseButton" Style="{StaticResource CaptionButton}" Content="&#xE8BB;" AutomationProperties.Name="Close" ToolTip="Close"/>
       </StackPanel>
       <Button x:Name="ConnectionGear" WindowChrome.IsHitTestVisibleInChrome="True" DockPanel.Dock="Right" Content="&#xE713;" FontFamily="Segoe MDL2 Assets"
-              FontSize="18" Padding="8" Margin="12,0,0,0" ToolTip="Connection settings"
-              AutomationProperties.Name="Connection settings" Click="ToggleConnection"/>
-      <Button DockPanel.Dock="Right" Content="Drop sounds…" WindowChrome.IsHitTestVisibleInChrome="True" Margin="10,0,0,0" Click="EditDropSounds"/>
-      <CheckBox DockPanel.Dock="Right" Content="Always on top" WindowChrome.IsHitTestVisibleInChrome="True" IsChecked="{Binding Topmost, RelativeSource={RelativeSource AncestorType=Window}, Mode=TwoWay}"/>
+              FontSize="18" Padding="8" Margin="12,0,0,0" ToolTip="Settings"
+              AutomationProperties.Name="Settings" Click="ToggleConnection"/>
       <StackPanel Orientation="Horizontal">
         <TextBlock FontSize="24" FontWeight="SemiBold"><Run Text="Looted"/><Run x:Name="AppVersionLabel" FontSize="10" Foreground="#98A6BB" FontWeight="Normal"/></TextBlock>
         <Ellipse x:Name="ConnectionDot" Width="12" Height="12" Margin="10,0,0,0"
@@ -58,6 +56,11 @@
     </DockPanel>
     <Grid x:Name="ConnectionSettings" Visibility="Collapsed" Grid.Row="1" Margin="0,0,0,8">
       <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <StackPanel Grid.Row="1" Grid.ColumnSpan="4" Orientation="Horizontal" Margin="0,8,0,0">
+        <CheckBox x:Name="AlwaysOnTop" VerticalAlignment="Center" Content="Always on top" IsChecked="{Binding Topmost, RelativeSource={RelativeSource AncestorType=Window}, Mode=TwoWay}"/>
+        <Button x:Name="DropSoundButton" Content="Drop sounds…" Margin="16,0,0,0" Click="EditDropSounds"/>
+      </StackPanel>
       <TextBlock Text="Airgetlam" VerticalAlignment="Center" Margin="0,0,12,0"/>
       <TextBox x:Name="ServiceUrl" Grid.Column="1" TextChanged="SettingsChanged" AutomationProperties.Name="Airgetlam URL"/>
       <Button x:Name="ConnectButton" Grid.Column="2" Content="Connect / Refresh" Click="ConnectClicked"/>
