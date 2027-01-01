@@ -1,4 +1,5 @@
 using System.IO;
+using System.Threading.Channels;
 using System.Net.Http;
 using System.Text.Json;
 
@@ -20,9 +21,13 @@ public sealed class ObservationMonitor(AirgetlamClient api, Uri origin)
         Ground.Any(s => s.Error.Length > 0 || s.State is null || s.State.UnavailableReason.Length > 0 || s.State.GroundLootTruncated);
     public event Action? Changed;
     public event Action<CaptureClient, ObservationEvent>? GroundAppeared;
-    public void Start() => running ??= RunAsync();
+    internal event Action? GroundChanged;
+    internal bool GroundVisible { get; set; }
+    internal long OrbRevision { get; private set; }
+    internal long GearRevision { get; private set; }
+    public void Start() => running ??= Task.WhenAll(RunAsync(), ReadHistoryAsync());
 
-    private async Task RunAsync()
+    private async Task ReadHistoryAsync()
     {
         try
         {
@@ -38,11 +43,30 @@ public sealed class ObservationMonitor(AirgetlamClient api, Uri origin)
                     Companion.CompanionErrorTrace.Report("orb-history", ex);
                     OrbUsageStatus = $"Remembered orb-use history unavailable: {ex.Message} Retrying.";
                 }
+                OrbRevision++;
+                Changed?.Invoke();
+                await Task.Delay(TimeSpan.FromSeconds(30), lifetime.Token);
+            }
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+    }
+
+    private async Task RunAsync()
+    {
+        try
+        {
+            while (!lifetime.IsCancellationRequested)
+            {
                 try
                 {
-                    var observed = await api.LootAsync(origin, lifetime.Token);
-                    Ground = CharacterSnapshots(observed);
-                    var ids = Ground.Select(s => s.Client.Id).ToHashSet();
+                    var discovered = (await api.DiscoverClientsAsync(origin, lifetime.Token))
+                        .Where(c => HasCharacter(c.CharacterId)).ToArray();
+                    var ids = discovered.Select(c => c.Id).ToHashSet();
+                    if (!ids.SetEquals(clients.Keys))
+                    {
+                        OrbRevision++;
+                        GearRevision++;
+                    }
                     foreach (string removed in feeds.Keys.Where(id => !ids.Contains(id)).ToArray())
                     {
                         var feed = feeds[removed];
@@ -54,27 +78,33 @@ public sealed class ObservationMonitor(AirgetlamClient api, Uri origin)
                         clients.Remove(removed);
                         Items.ForgetInventoryBaseline(removed);
                     }
-                    foreach (var snapshot in Ground)
+                    // Subscribe as soon as discovery completes, before slow state or name reads.
+                    foreach (var client in discovered)
                     {
-                        if (clients.TryGetValue(snapshot.Client.Id, out var previous) &&
-                            previous.CharacterId != snapshot.Client.CharacterId &&
-                            feeds.TryGetValue(snapshot.Client.Id, out var oldFeed))
+                        if (clients.TryGetValue(client.Id, out var previous) &&
+                            previous.CharacterId != client.CharacterId &&
+                            feeds.TryGetValue(client.Id, out var oldFeed))
                         {
-                            Items.InvalidateInventory(snapshot.Client.Id, "Character changed; refreshing Airgetlam's inventory baseline.");
+                            OrbRevision++;
+                            GearRevision++;
+                            Items.InvalidateInventory(client.Id, "Character changed; refreshing Airgetlam's inventory baseline.");
                             oldFeed.Stop.Cancel();
                             await oldFeed.Task;
                             oldFeed.Stop.Dispose();
-                            feeds.Remove(snapshot.Client.Id);
+                            feeds.Remove(client.Id);
                         }
-                        clients[snapshot.Client.Id] = snapshot.Client;
-                        Items.UpdateClient(snapshot.Client);
-                        Items.ObserveGround(snapshot);
-                        if (!feeds.ContainsKey(snapshot.Client.Id))
+                        clients[client.Id] = client;
+                        Items.UpdateClient(client);
+                        if (!feeds.ContainsKey(client.Id))
                         {
                             var stop = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
-                            feeds[snapshot.Client.Id] = (stop, WatchAsync(snapshot.Client.Id, stop.Token));
+                            feeds[client.Id] = (stop, WatchAsync(client.Id, stop.Token));
                         }
                     }
+                    bool hadObservations = Ground.Count != 0;
+                    Ground = await api.ReadGroundAsync(origin, discovered, lifetime.Token);
+                    if (hadObservations != (Ground.Count != 0)) { GearRevision++; OrbRevision++; }
+                    foreach (var snapshot in Ground) Items.ObserveGround(snapshot);
                     Status = Ground.Count == 0 ? "No characters currently detected." : $"Tracking {Ground.Count} clients. Updated {DateTime.Now:MM/dd/yy h:mm:ss tt}.";
                     var warnings = Ground.Select(s => s.Error.Length > 0 ? $"{s.Client.Label}: {s.Error}"
                         : s.State?.UnavailableReason is { Length: > 0 } reason ? $"{s.Client.Label}: {reason}" : "")
@@ -84,11 +114,13 @@ public sealed class ObservationMonitor(AirgetlamClient api, Uri origin)
                 catch (Exception ex) when (Expected(ex, lifetime.Token))
                 {
                     Companion.CompanionErrorTrace.Report("loot-observations", ex);
+                    if (Ground.Count != 0) { GearRevision++; OrbRevision++; }
                     Ground = [];
                     Status = $"Observations unavailable: {ex.Message}. Retrying; history is not current inventory.";
                 }
+                GroundChanged?.Invoke();
                 Changed?.Invoke();
-                await Task.Delay(TimeSpan.FromSeconds(2), lifetime.Token);
+                await Task.Delay(GroundVisible ? 500 : 2000, lifetime.Token);
             }
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
@@ -104,6 +136,8 @@ public sealed class ObservationMonitor(AirgetlamClient api, Uri origin)
         var inventory = await api.InventoryAsync(origin, id, token);
         if (!HasCharacter(inventory.CharacterId))
         {
+            OrbRevision++;
+            GearRevision++;
             Items.ForgetInventoryBaseline(id);
             feedErrors.Remove(id);
             return;
@@ -133,6 +167,45 @@ public sealed class ObservationMonitor(AirgetlamClient api, Uri origin)
         feedErrors.Remove(id);
     }
 
+    // Drain appearances independently. Keep state-changing events ordered and bounded.
+    private async IAsyncEnumerable<ObservationEvent> OrderedEvents(string id,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token)
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var queue = Channel.CreateBounded<ObservationEvent>(new BoundedChannelOptions(512)
+            { SingleReader = true, SingleWriter = true });
+        async Task Pump()
+        {
+            try
+            {
+                await foreach (var entry in api.ItemEventsAsync(origin, id, stop.Token))
+                {
+                    stop.Token.ThrowIfCancellationRequested();
+                    if (entry.Schema is "ItemAppears" or "EntitiesAppear")
+                    {
+                        if (!token.IsCancellationRequested && entry.Kind == "packet" && entry.Direction == "inbound" &&
+                            entry.Status == "decoded" && clients.TryGetValue(id, out var observer))
+                            GroundAppeared?.Invoke(observer, entry);
+                        continue;
+                    }
+                    if (entry.Kind != "heartbeat") await queue.Writer.WriteAsync(entry, stop.Token);
+                }
+                queue.Writer.TryComplete();
+            }
+            catch (Exception ex) { queue.Writer.TryComplete(ex); }
+        }
+        var pump = Pump();
+        try
+        {
+            await foreach (var entry in queue.Reader.ReadAllAsync(token))
+            {
+                token.ThrowIfCancellationRequested();
+                yield return entry;
+            }
+        }
+        finally { stop.Cancel(); await pump; }
+    }
+
     private async Task WatchAsync(string id, CancellationToken token)
     {
         try
@@ -142,15 +215,8 @@ public sealed class ObservationMonitor(AirgetlamClient api, Uri origin)
                 try
                 {
                     (string Owner, string Partner, ulong Session)? trade = null;
-                    await foreach (var entry in api.ItemEventsAsync(origin, id, token))
+                    await foreach (var entry in OrderedEvents(id, token))
                     {
-                        if (entry.Schema is "ItemAppears" or "EntitiesAppear")
-                        {
-                            if (!token.IsCancellationRequested && entry.Kind == "packet" && entry.Direction == "inbound" &&
-                                entry.Status == "decoded" && clients.TryGetValue(id, out var observer))
-                                GroundAppeared?.Invoke(observer, entry);
-                            continue;
-                        }
                         if (entry.Kind is "ready" or "gap" or "capture_stopped" or "capture_started" ||
                             entry.Schema is "DungeonInfo" or "TradeComplete" or "TradeCancelR")
                             trade = null;
@@ -214,6 +280,8 @@ public sealed class ObservationMonitor(AirgetlamClient api, Uri origin)
                 {
                     Companion.CompanionErrorTrace.Report("inventory-feed", ex, $"Capture client {id}");
                     Items.InvalidateInventory(id, "Connection interrupted; inventory comparison paused until refreshed.");
+                    GearRevision++;
+                    OrbRevision++;
                     feedErrors[id] = $"{clients[id].Label}: {ex.Message}. Retrying; acquisitions may have been missed.";
                     Changed?.Invoke();
                 }

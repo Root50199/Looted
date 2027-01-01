@@ -63,7 +63,8 @@ public partial class MainWindow : Window
             BorderThickness = new Thickness(full ? SystemParameters.WindowResizeBorderThickness.Left + 4 : 0);
         };
         autoSave.Tick += (_, _) => Save();
-        OrbSection.Expanded += (_, _) => OrbSectionRow.Height = orbPanelHeight;
+        OrbSection.Expanded += (_, _) => { OrbSectionRow.Height = orbPanelHeight; ScheduleOrbs(); };
+        IsVisibleChanged += (_, _) => ScheduleOrbs();
         OrbSection.Collapsed += (_, _) =>
         {
             orbPanelHeight = OrbSectionRow.Height;
@@ -252,16 +253,17 @@ public partial class MainWindow : Window
                 if (lifetime.IsCancellationRequested) return;
                 monitor = new ObservationMonitor(airgetlam, origin);
                 monitorOrigin = origin;
-                monitor.Changed += RefreshOrbs;
-                monitor.Start();
+                lastOrbChange = -1;
+                monitor.Changed += ScheduleOrbs;
                 gearView = new ItemView(monitor, settings, () => catalog, ChangeItemRule, true, Save);
-                lootView = new LootView(airgetlam, origin, () => settings.IgnoredItemIds,
+                lootView = new LootView(monitor, () => settings.IgnoredItemIds,
                     () => settings.HighlightedItemIds, ChangeItemRule);
                 GearHost.Content = gearView;
                 lootView.DropObserved += DropSeen;
                 dropSounds.Error=text=>{SaveStatus.Text=text; SaveStatus.Foreground=Brushes.LightSalmon;};
                 monitor.GroundAppeared += lootView.ObserveAppearance;
                 LootHost.Content = lootView;
+                monitor.Start();
             }
             else gearView?.Refresh();
             RefreshRuleNames();
@@ -285,7 +287,7 @@ public partial class MainWindow : Window
 
     private async Task ClearObservationsAsync()
     {
-        if (monitor != null) monitor.Changed -= RefreshOrbs;
+        if (monitor != null) monitor.Changed -= ScheduleOrbs;
         OrbsGrid.ItemsSource = null;
         recentWindow?.Close();
         orbUsesWindow?.Close();
@@ -370,6 +372,22 @@ public partial class MainWindow : Window
         };
     }
 
+    private long lastOrbChange = -1;
+    private bool orbPending;
+    private void ScheduleOrbs()
+    {
+        if (monitor == null || orbPending || (!IsVisible || !OrbSection.IsExpanded) && orbUsesWindow == null ||
+            lastOrbChange == monitor.OrbRevision + monitor.Items.OrbRevision) return;
+        orbPending = true;
+        _ = Dispatcher.InvokeAsync(() =>
+        {
+            orbPending = false;
+            if (monitor == null || (!IsVisible || !OrbSection.IsExpanded) && orbUsesWindow == null) return;
+            lastOrbChange = monitor.OrbRevision + monitor.Items.OrbRevision;
+            RefreshOrbs();
+        }, System.Windows.Threading.DispatcherPriority.Background);
+    }
+
     private void RefreshOrbs()
     {
         var rows = monitor?.Items.OrbRows(monitor.Ground.Select(snapshot => snapshot.Client.Id).ToHashSet());
@@ -382,8 +400,12 @@ public partial class MainWindow : Window
         if (rows == null || OrbsGrid.ItemsSource is not IReadOnlyList<OrbRow> previous || !previous.SequenceEqual(rows))
             OrbsGrid.ItemsSource = rows;
         if (orbSummary != null) orbSummary.Text = monitor?.Items.OrbSummary(DateOnly.FromDateTime(DateTime.Now)) ?? "Loading orb usage...";
-        if (orbUsesList != null && (uses == null || orbUsesList.ItemsSource is not IReadOnlyList<OrbUseRow> prior || !prior.SequenceEqual(uses)))
-            orbUsesList.ItemsSource = uses;
+        if (orbUsesList != null)
+        {
+            var positive = uses?.Where(row => row.Count is > 0).ToArray();
+            if (positive == null || orbUsesList.ItemsSource is not IReadOnlyList<OrbUseRow> prior || !prior.SequenceEqual(positive))
+                orbUsesList.ItemsSource = positive;
+        }
         if (orbUsesStatus != null) orbUsesStatus.Text = monitor?.OrbUsageStatus ?? "";
     }
 
@@ -402,13 +424,6 @@ public partial class MainWindow : Window
             orbSummary = new TextBlock { FontSize = 16, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0,0,0,6) };
             DockPanel.SetDock(orbSummary, Dock.Top);
             content.Children.Add(orbSummary);
-            var note = new TextBlock
-            {
-                Text = "Across all characters, including today. Unverified uses are excluded.",
-                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12)
-            };
-            DockPanel.SetDock(note, Dock.Top);
-            content.Children.Add(note);
             orbUsesStatus = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.LightSalmon };
             DockPanel.SetDock(orbUsesStatus, Dock.Top);
             content.Children.Add(orbUsesStatus);

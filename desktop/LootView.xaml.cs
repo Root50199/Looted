@@ -14,11 +14,11 @@ public sealed record ClientChoice(string Id, string Label);
 
 public partial class LootView : UserControl, IDisposable
 {
-    private readonly AirgetlamClient airgetlam;
+    private readonly ObservationMonitor monitor;
     private readonly Func<IReadOnlyList<uint>> ignored;
     private readonly Func<IReadOnlyList<uint>> highlighted;
     private readonly Func<uint, bool, bool>? changeRule;
-    private readonly CancellationTokenSource lifetime = new();
+
     private IReadOnlyList<ClientLoot> snapshots = [];
     private static readonly TimeSpan GoneHold = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan GoneFade = TimeSpan.FromMilliseconds(450);
@@ -30,12 +30,23 @@ public partial class LootView : UserControl, IDisposable
     private readonly HashSet<(string Entity,uint Item)> announced=[];
     private readonly Queue<(string Entity,uint Item)> order=[];
     private readonly HashSet<(string Client,string Character)> initialized=[];
-    private void ObserveDrop(GroundItem item,bool fresh)
+    private readonly HashSet<(string Entity,uint Item)> passive = [];
+    private void ObserveDrop(GroundItem item,bool fresh,bool live=false)
     {
         var key=(item.EntityId,item.Info.ItemId);
-        if(item.Info.ItemId==0 || !ulong.TryParse(item.EntityId,out var entity) || entity==0 || !announced.Add(key))return;
-        order.Enqueue(key);
-        if(order.Count>32768)announced.Remove(order.Dequeue());
+        if(item.Info.ItemId==0 || !ulong.TryParse(item.EntityId,out var entity) || entity==0)return;
+        if(announced.Add(key))
+        {
+            if (!fresh) passive.Add(key);
+            order.Enqueue(key);
+            if(order.Count>32768)
+            {
+                var expired = order.Dequeue();
+                announced.Remove(expired);
+                passive.Remove(expired);
+            }
+        }
+        else if (!live || !passive.Remove(key)) return;
         DropObserved?.Invoke(item.Info.ItemId,item.Info.DisplayName,fresh);
     }
     private bool updating;
@@ -54,25 +65,27 @@ public partial class LootView : UserControl, IDisposable
             item.CharacterId = observer.CharacterId;
             item.PositionKnown = item.Info.Size >= 57;
             pendingDrops[(observer.Id, item.EntityId)] = item;
-            ObserveDrop(item,true);
+            ObserveDrop(item,true,live:true);
         }
         if (entry.Schema == "ItemAppears") Add(entry.Data);
         else if (entry.Data.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
             foreach (var item in items.EnumerateArray()) Add(item);
     }
-    private bool started;
+
     private bool disposed;
     private GridLength chestAreaHeight = new(128);
     public Uri Origin { get; }
 
-    public LootView(AirgetlamClient airgetlam, Uri origin, Func<IReadOnlyList<uint>> ignored,
+    public LootView(ObservationMonitor monitor, Func<IReadOnlyList<uint>> ignored,
         Func<IReadOnlyList<uint>>? highlighted = null, Func<uint, bool, bool>? changeRule = null)
     {
-        this.airgetlam = airgetlam;
+        this.monitor = monitor;
         this.ignored = ignored;
         this.highlighted = highlighted ?? (() => []);
         this.changeRule = changeRule;
-        Origin = origin;
+        Origin = monitor.Origin;
+        monitor.GroundChanged += UpdateGround;
+        IsVisibleChanged += (_, _) => monitor.GroundVisible = !disposed && IsVisible;
         InitializeComponent();
         LootItemIcons.Install(ItemsGrid, Origin, row => row is GroundRow item
             ? new CompactItem(item.ItemId.ToString(), item.Name, item.Quantity.ToString(), item.Colors, item.Category, item.IsGone) : null);
@@ -99,48 +112,32 @@ public partial class LootView : UserControl, IDisposable
             ChestReminder.Text = $"Unopened chests remaining across all characters: {counts.Values.Sum(c => c.Left)}";
     }
 
-    private async void ViewLoaded(object sender, RoutedEventArgs e)
+    private void ViewLoaded(object sender, RoutedEventArgs e) => monitor.GroundVisible = IsVisible;
+
+    private void UpdateGround()
     {
-        if (started || lifetime.IsCancellationRequested) return;
-        started = true;
-        try
+        if (disposed) return;
+        snapshots = monitor.Ground;
+        ObserveChests();
+        if (snapshots.Count == 0)
         {
-            while (!lifetime.IsCancellationRequested)
-            {
-                try
-                {
-                    snapshots = ObservationMonitor.CharacterSnapshots(await airgetlam.LootAsync(Origin, lifetime.Token));
-                    ObserveChests();
-                    string selected = (ClientFilter.SelectedItem as ClientChoice)?.Id ?? "";
-                    updating = true;
-                    var choices = new[] { new ClientChoice("", "All characters") }
-                        .Concat(snapshots.Select(s => new ClientChoice(s.Client.Id, s.Client.Label))
-                            .InCharacterOrder(choice => choice.Label).ThenBy(choice => choice.Id, StringComparer.Ordinal)).ToArray();
-                    if (ClientFilter.ItemsSource is not IEnumerable<ClientChoice> previous || !previous.SequenceEqual(choices))
-                    {
-                        ClientFilter.ItemsSource = choices;
-                        ClientFilter.SelectedItem = choices.FirstOrDefault(c => c.Id == selected) ?? choices[0];
-                    }
-                    updating = false;
-                    Render(observed: true);
-                }
-                catch (Exception ex) when (ex is HttpRequestException or JsonException or IOException or InvalidDataException ||
-                    ex is OperationCanceledException && !lifetime.IsCancellationRequested)
-                {
-                    snapshots = [];
-                    ObserveChests();
-                    pendingDrops.Clear();
-                    lastObserved = [];
-                    goneRows.Clear();
-                    Render();
-                    LootStatus.Text = $"Ground loot unavailable: {ex.Message}. Previous items hidden; retrying.";
-                    LootStatus.Foreground = Brushes.LightSalmon;
-                }
-                await Task.Delay(TimeSpan.FromMilliseconds(IsVisible ? 500 : 2000), lifetime.Token);
-            }
+            pendingDrops.Clear();
+            lastObserved = [];
+            goneRows.Clear();
         }
-        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
-        finally { lifetime.Dispose(); }
+        string selected = (ClientFilter.SelectedItem as ClientChoice)?.Id ?? "";
+        updating = true;
+        var choices = new[] { new ClientChoice("", "All characters") }
+            .Concat(snapshots.Select(s => new ClientChoice(s.Client.Id, s.Client.Label))
+                .InCharacterOrder(choice => choice.Label).ThenBy(choice => choice.Id, StringComparer.Ordinal)).ToArray();
+        if (ClientFilter.ItemsSource is not IEnumerable<ClientChoice> previous || !previous.SequenceEqual(choices))
+        {
+            ClientFilter.ItemsSource = choices;
+            ClientFilter.SelectedItem = choices.FirstOrDefault(c => c.Id == selected) ?? choices[0];
+        }
+        updating = false;
+        Render(observed: true);
+        if (snapshots.Count == 0) LootStatus.Text = monitor.Status;
     }
 
     private void FilterChanged(object sender, RoutedEventArgs e) { if (!updating && ItemsGrid != null) Render(); }
@@ -301,8 +298,8 @@ public partial class LootView : UserControl, IDisposable
         if (disposed) return;
         disposed = true;
         goneTimer.Stop();
-        lifetime.Cancel();
-        if (!started) lifetime.Dispose();
+        monitor.GroundChanged -= UpdateGround;
+        monitor.GroundVisible = false;
     }
 
 }

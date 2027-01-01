@@ -54,14 +54,22 @@ public sealed class AirgetlamClient : IDisposable
         return catalog;
     }
 
-    public async Task<IReadOnlyList<ClientLoot>> LootAsync(Uri origin, CancellationToken token)
+    public async Task<IReadOnlyList<ClientLoot>> LootAsync(Uri origin, CancellationToken token) =>
+        await ReadGroundAsync(origin, await DiscoverClientsAsync(origin, token), token);
+
+    internal async Task<IReadOnlyList<CaptureClient>> DiscoverClientsAsync(Uri origin, CancellationToken token)
     {
         var discovery = await GetAsync<ClientDiscovery>(origin, "/api/v2/clients", token).ConfigureAwait(false);
         if (discovery.Version != 2 || discovery.Clients is null || discovery.Clients.Count > 16 ||
             discovery.Clients.Any(c => c is null || string.IsNullOrEmpty(c.Id)) ||
             discovery.Clients.Select(c => c.Id).Distinct().Count() != discovery.Clients.Count)
             throw new InvalidDataException("Unsupported or incomplete Airgetlam client discovery.");
-        return await Task.WhenAll(discovery.Clients.Select(async client =>
+        return discovery.Clients;
+    }
+
+    internal async Task<IReadOnlyList<ClientLoot>> ReadGroundAsync(Uri origin, IReadOnlyList<CaptureClient> clients, CancellationToken token)
+    {
+        return await Task.WhenAll(clients.Select(async client =>
         {
             try
             {

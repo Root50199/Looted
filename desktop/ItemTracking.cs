@@ -12,6 +12,11 @@ public sealed record GearEvaluation(string CharacterId, string Character, string
 
 public sealed class ItemTracking
 {
+    private readonly Dictionary<string, string> entityOwners = [];
+    private readonly Dictionary<string, (string Owner, ulong Session, ulong Sequence)> cursors = [];
+    internal long OrbRevision { get; private set; }
+    internal long GearRevision { get; private set; }
+    internal long RecentRevision { get; private set; }
     private readonly Dictionary<uint, SeenItem> recent = [];
     private readonly Dictionary<string, OrbUsage> orbUsage = [];
     private readonly Dictionary<string, uint> characterRaces = [];
@@ -38,10 +43,15 @@ public sealed class ItemTracking
             baselines[client.Id] = (previous.Owner, client.Label, previous.Complete, previous.AmountsComplete, previous.Reason, previous.At);
     }
 
-    internal void ForgetInventoryBaseline(string clientId) => baselines.Remove(clientId);
+    internal void ForgetInventoryBaseline(string clientId)
+    {
+        cursors.Remove(clientId);
+        baselines.Remove(clientId);
+    }
 
     public void InvalidateInventory(string clientId, string reason)
     {
+        cursors.Remove(clientId);
         var previous = baselines.GetValueOrDefault(clientId);
         baselines[clientId] = (previous.Owner, previous.Character ?? clientId, false, false, reason, previous.At);
     }
@@ -60,6 +70,13 @@ public sealed class ItemTracking
                 throw new InvalidDataException("Inventory baseline contains another owner's item.");
         }
         if (baselines.TryGetValue(client.Id, out var previous) && previous.At > snapshot.ServerTime) return;
+        if (snapshot.Complete && !snapshot.Stale && snapshot.Session > 0)
+            cursors[client.Id] = (snapshot.CharacterId, snapshot.Session, snapshot.Sequence);
+        else cursors.Remove(client.Id);
+        GearRevision++;
+        if (previous.Owner != snapshot.CharacterId || previous.Character != client.Label ||
+            previous.Complete != snapshot.Complete || previous.AmountsComplete != snapshot.AmountsComplete ||
+            previous.Reason != snapshot.Reason) OrbRevision++;
         baselines[client.Id] = (snapshot.CharacterId, client.Label,
             snapshot.Complete, snapshot.AmountsComplete, snapshot.Reason, snapshot.ServerTime);
         if (!string.IsNullOrEmpty(snapshot.CharacterId))
@@ -70,12 +87,12 @@ public sealed class ItemTracking
         }
         if (snapshot.ShineseekerOrbUsage is { } usage)
             StoreOrbUsage(snapshot.CharacterId, usage);
-        else orbUsage.Remove(snapshot.CharacterId);
+        else if (orbUsage.Remove(snapshot.CharacterId)) OrbRevision++;
         var present = snapshot.Items.Select(i => i.EntityId).ToHashSet();
         foreach (var pair in owned.Where(p => p.Key.Owner == snapshot.CharacterId &&
             p.Value.At <= snapshot.ServerTime && !present.Contains(p.Key.Entity)).ToArray())
         {
-            owned.Remove(pair.Key);
+            ForgetOwned(pair.Key);
             acquired.Remove(pair.Key);
         }
         foreach (var item in snapshot.Items.Where(item => IsGear(item) || IsOrb(item)))
@@ -113,6 +130,7 @@ public sealed class ItemTracking
             var amountKey = (change.EntityId, change.ItemEntityId);
             if (owned.TryGetValue(amountKey, out var held) && IsOrb(held.Item) && entry.ObservedAt >= held.At)
             {
+                if (held.Item.Info.Amount != change.Amount.Value) OrbRevision++;
                 held.Item.Info.Amount = change.Amount.Value;
                 owned[amountKey] = (held.Item, entry.ObservedAt, held.UnlockedAt, held.Character);
             }
@@ -131,7 +149,7 @@ public sealed class ItemTracking
             if (removal.EntityId != client.CharacterId)
                 throw new InvalidDataException("Wrong-character item removal.");
             var removedKey = (removal.EntityId, removal.ItemEntityId);
-            if (owned.TryGetValue(removedKey, out var held) && held.At <= entry.ObservedAt) owned.Remove(removedKey);
+            if (owned.TryGetValue(removedKey, out var held) && held.At <= entry.ObservedAt) ForgetOwned(removedKey);
             if (acquired.TryGetValue(removedKey, out var acquisition) && acquisition.ObservedAt <= entry.ObservedAt)
                 acquired.Remove(removedKey);
             return;
@@ -157,9 +175,23 @@ public sealed class ItemTracking
             throw new InvalidDataException($"Item owner {item.OwnerId} differs from {client.Label}; waiting for character discovery.");
         Remember(item.Info, client.Label, "Inventory", entry.ObservedAt, item.CheckValue);
         if (!IsGear(item) && !IsOrb(item)) return;
-        if (!StoreOwned(item, entry.ObservedAt, client.Label)) return;
-        if (!IsGear(item)) return;
         var key = (item.OwnerId, item.EntityId);
+        // A baseline may have overtaken this event. Only attach pickup evidence to
+        // the same live instance. Never replace the snapshot or revive an absent item.
+        if (entry.Session != 0 && cursors.TryGetValue(client.Id, out var activeCursor) &&
+            activeCursor.Session != entry.Session && entry.ObservedAt <= baselines[client.Id].At) return;
+        if (entry.Sequence > 0 && cursors.TryGetValue(client.Id, out var cursor) &&
+            cursor.Owner == client.CharacterId && cursor.Session == entry.Session && entry.Sequence <= cursor.Sequence)
+        {
+            if (entry.Schema != "ItemNew" || entry.Acquisition != "ground_pickup" || entry.Unread != 0 ||
+                !owned.TryGetValue(key, out var current) || current.Item.Info.ItemId != item.Info.ItemId ||
+                !IsGear(current.Item) || current.Item.DungeonLoot != null || current.Item.HasSpirit ||
+                acquired.ContainsKey(key)) return;
+            item = current.Item;
+            GearRevision++;
+        }
+        else if (!StoreOwned(item, entry.ObservedAt, client.Label)) return;
+        if (!IsGear(item)) return;
         if (item.DungeonLoot is not null || item.HasSpirit)
         {
             acquired.Remove(key);
@@ -214,7 +246,11 @@ public sealed class ItemTracking
     private void StoreOrbUsage(string owner, OrbUsage usage)
     {
         if (!orbUsage.TryGetValue(owner, out var previous) || usage.AsOf >= previous.AsOf)
+        {
+            if (previous == null || previous.Total != usage.Total || previous.UnknownEntries != usage.UnknownEntries ||
+                previous.Since != usage.Since || previous.Reason != usage.Reason) OrbRevision++;
             orbUsage[owner] = usage;
+        }
     }
 
     internal record OrbCorrection(DateOnly Day, uint Quantity);
@@ -379,12 +415,12 @@ public sealed class ItemTracking
 
     private bool StoreOwned(PrivateItem item, DateTimeOffset at, string character)
     {
-        var otherOwners = owned.Where(p => p.Key.Entity == item.EntityId && p.Key.Owner != item.OwnerId).ToArray();
-        if (otherOwners.Any(p => p.Value.At > at)) return false;
-        foreach (var other in otherOwners)
+        if (entityOwners.TryGetValue(item.EntityId, out var other) && other != item.OwnerId)
         {
-            owned.Remove(other.Key);
-            acquired.Remove(other.Key);
+            var previousKey = (other, item.EntityId);
+            if (owned[previousKey].At > at) return false;
+            ForgetOwned(previousKey);
+            acquired.Remove(previousKey);
         }
         var key = (item.OwnerId, item.EntityId);
         bool present = owned.TryGetValue(key, out var previous);
@@ -392,16 +428,32 @@ public sealed class ItemTracking
         DateTimeOffset? unlockedAt = IsUnlockedDungeonLoot(item)
             ? present && IsUnlockedDungeonLoot(previous.Item) ? previous.UnlockedAt : at
             : present && item.DungeonLoot is { Locked: true } ? previous.UnlockedAt : null;
+        entityOwners[item.EntityId] = item.OwnerId;
+        if ((IsOrb(item) || present && IsOrb(previous.Item)) && (!present ||
+            item.ShineseekerOrb != previous.Item.ShineseekerOrb || item.Info.Amount != previous.Item.Info.Amount))
+            OrbRevision++;
+        if (IsGear(item) || present && IsGear(previous.Item)) GearRevision++;
         owned[key] = (item, at, unlockedAt, character);
         return true;
+    }
+
+    private void ForgetOwned((string Owner, string Entity) key)
+    {
+        if (!owned.Remove(key, out var old)) return;
+        entityOwners.Remove(key.Entity);
+        if (IsOrb(old.Item)) OrbRevision++;
+        if (IsGear(old.Item)) GearRevision++;
     }
 
     private void Remember(GroundItemInfo info, string character, string source, DateTimeOffset at, ulong? checkValue = null)
     {
         if (info.ItemId == 0) throw new InvalidDataException("Observed item is missing its item ID.");
         if (!recent.TryGetValue(info.ItemId, out var previous) || at >= previous.LastSeen)
+        {
+            RecentRevision++;
             recent[info.ItemId] = new(info.ItemId, info.DisplayName, character, source, at,
                 info.Amount, string.Join(",", info.Colors ?? []), info.Category, checkValue);
+        }
         if (recent.Count > 1000)
         {
             recent.Remove(recent.MinBy(pair => pair.Value.LastSeen).Key);
@@ -417,12 +469,12 @@ public sealed class ItemTracking
         return gender != EquipGender.Unknown && restriction != EquipGender.Unknown && gender != restriction;
     }
 
-    private static Dictionary<uint, List<GearLine>> InheritanceTargets(IEnumerable<PrivateItem> items,
+    private static Dictionary<uint, List<(GearLine Line, PrivateItem Donor)>> InheritanceTargets(IEnumerable<PrivateItem> items,
         uint race, IReadOnlyDictionary<uint, Preference> preferences, IReadOnlyDictionary<uint, ReforgeEffect> effects,
         Func<PrivateItem, IReadOnlyDictionary<uint, uint>> normalMaximaFor)
     {
         var gender = EquipmentVariants.GenderForRace(race);
-        Dictionary<uint, (uint Level, bool HasUsable, HashSet<uint> Targets)> best = [];
+        Dictionary<uint, (uint Level, bool HasUsable, List<PrivateItem> Donors)> best = [];
         foreach (var item in items)
         {
             bool wrongGender = IsWrongGender(item, gender);
@@ -443,18 +495,19 @@ public sealed class ItemTracking
                 if (line.Level != current.Level) continue;
                 current.HasUsable |= !wrongGender;
                 if (wrongGender && variant.Counterpart != 0 && EquipmentVariants.RaceMatches(variant.Race, race))
-                    current.Targets.Add(variant.Counterpart);
+                    current.Donors.Add(item);
                 best[line.EffectId] = current;
             }
         }
-        Dictionary<uint, List<GearLine>> targets = [];
+        Dictionary<uint, List<(GearLine Line, PrivateItem Donor)>> targets = [];
         foreach (var (effect, rank) in best)
         {
             if (rank.HasUsable) continue;
-            foreach (var target in rank.Targets)
+            foreach (var donor in rank.Donors)
             {
+                uint target = EquipmentVariants.ForItem(donor.Info.ItemId).Counterpart;
                 if (!targets.TryGetValue(target, out var lines)) targets[target] = lines = [];
-                lines.Add(new(effect, rank.Level));
+                lines.Add((new(effect, rank.Level), donor));
             }
         }
         return targets;
@@ -498,7 +551,7 @@ public sealed class ItemTracking
         var peersByOwner = owned.Where(p => IsKept(p.Value.Item) && p.Value.Item.Upgrades.Any(u => u.Type == 7))
             .ToLookup(p => p.Key.Owner);
         var gearByOwner = owned.Values.Where(h => IsGear(h.Item)).Select(h => h.Item).ToLookup(i => i.OwnerId);
-        Dictionary<(string Owner, string Slot, string Profile), Dictionary<uint, List<GearLine>>> targetsByProfile = [];
+        Dictionary<(string Owner, string Slot, string Profile), Dictionary<uint, List<(GearLine Line, PrivateItem Donor)>>> targetsByProfile = [];
         Dictionary<(string Owner, string Entity), GearEvaluation> displaced = [];
         foreach (var candidate in candidates.OrderByDescending(a => a.AcquiredAt))
         {
@@ -514,9 +567,9 @@ public sealed class ItemTracking
             bool wrongGender = IsWrongGender(item, gender);
             var matchingProfiles = profiles.Where(p => p.Codes.Any(item.Info.ReforgeEquipment.Contains)).ToArray();
             Dictionary<uint, uint> inheritEffects = [];
-            // Inheritance replaces the recipient's own rolls. Only offer a tracked
-            // piece if one owned wearable upgrade covers its entire useful set.
-            bool CanOverwrite()
+            // The exact donor becomes wearable through this transfer. Never combine
+            // rolls from different donors to justify overwriting a useful piece.
+            bool CanOverwrite(PrivateItem donor)
             {
                 try
                 {
@@ -531,7 +584,7 @@ public sealed class ItemTracking
                             ? slotCodes[profile.Slot].AsEnumerable() : profile.Codes;
                         if (!gearByOwner[acquisition.CharacterId].Any(other =>
                         {
-                            if (other.EntityId == item.EntityId || IsWrongGender(other, gender) ||
+                            if (other.EntityId == item.EntityId || (other.EntityId != donor.EntityId && IsWrongGender(other, gender)) ||
                                 !EquipmentVariants.RaceMatches(EquipmentVariants.ForItem(other.Info.ItemId).Race, race) ||
                                 !codes.Any(other.Info.ReforgeEquipment.Contains)) return false;
                             var decoded = other.Upgrades.Where(u => u.Type == 7).Select(u => DecodeReforgeLine(u, effects)).ToArray();
@@ -557,8 +610,9 @@ public sealed class ItemTracking
                             .Where(peer => comparisonCodes.Any(peer.Info.ReforgeEquipment.Contains)), race, profile.Preferences, effects, NormalMaximaFor);
                     }
                     if (!targets.TryGetValue(item.Info.ItemId, out var lines)) continue;
-                    foreach (var line in lines)
-                        inheritEffects[line.EffectId] = Math.Max(inheritEffects.GetValueOrDefault(line.EffectId), line.Level);
+                    foreach (var (line, donor) in lines)
+                        if (CanOverwrite(donor))
+                            inheritEffects[line.EffectId] = Math.Max(inheritEffects.GetValueOrDefault(line.EffectId), line.Level);
                 }
             }
             if (baselineComplete && gender == EquipGender.Unknown && variant.Gender != EquipGender.Unknown)
@@ -567,7 +621,6 @@ public sealed class ItemTracking
                 if (!errors.Contains(warning)) errors.Add(warning);
             }
             var targetMaxima = NormalMaximaFor(item);
-            if (inheritEffects.Count != 0 && !CanOverwrite()) inheritEffects.Clear();
             string inheritance = inheritEffects.Count == 0 ? "" : "Inherit " +
                 string.Join(", ", inheritEffects.OrderBy(pair => pair.Key).Select(pair =>
                     $"{effects[pair.Key].Name} {pair.Value}/{targetMaxima[pair.Key]}"));

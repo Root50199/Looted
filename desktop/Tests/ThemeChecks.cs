@@ -41,14 +41,15 @@ internal static class ThemeChecks
         var main = new MainWindow(new SettingsStore(System.IO.Path.Combine(scratch.FullName, "settings.json")), new Settings());
         var actions = new List<(uint Id, bool Highlight)>();
         var floorIgnored = new List<uint> { 200 };
-        var loot = new LootView(api, new Uri("http://localhost:8318"), () => floorIgnored, () => [200],
+        var monitor = new ObservationMonitor(api, new Uri("http://localhost:8318"));
+        var loot = new LootView(monitor, () => floorIgnored, () => [200],
             (id, highlight) =>
             {
                 actions.Add((id, highlight));
                 if (!highlight && !floorIgnored.Remove(id)) floorIgnored.Add(id);
                 return true;
             });
-        var monitor = new ObservationMonitor(api, new Uri("http://localhost:8318"));
+
         var settings = new Settings
         {
             Slots = ["Head"], HighlightedItemIds = [100],
@@ -95,7 +96,8 @@ internal static class ThemeChecks
             {
                 var client = new CaptureClient { Id = $"capture-{i}", CharacterId = (1000 + i).ToString(), Name = $"Character{i:00}" };
                 monitor.Items.ApplyInventory(client, new InventorySnapshot { ClientId = client.Id, CharacterId = client.CharacterId,
-                    ServerTime = DateTimeOffset.UtcNow, Complete = true, AmountsComplete = true, Items = [] });
+                    ServerTime = DateTimeOffset.UtcNow, Complete = true, AmountsComplete = true, Items = [],
+                    ShineseekerOrbUsage = new() { Total = i == 1 ? 0UL : 1UL, Reason = "Observed history only." } });
                 orbClients.Add(new(client, null, ""));
             }
             typeof(ObservationMonitor).GetProperty("Ground")!.SetValue(monitor, orbClients);
@@ -142,8 +144,12 @@ internal static class ThemeChecks
             var usageList = (ItemsControl)typeof(MainWindow).GetField("orbUsesList",
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(main)!;
             usageWindow.UpdateLayout();
-            Check(usageList.Items.Count == 16 && usageList.ItemsPanel.LoadContent() is StackPanel,
-                "The usage popout shows every character in a single vertical list.");
+            Check(usageList.Items.Count == 14 && usageList.Items.Cast<OrbUseRow>().All(r => r.Count is > 0)
+                && usageList.ItemsPanel.LoadContent() is StackPanel,
+                "The usage popout excludes zero and unknown counts.");
+            var viewer = ((DockPanel)usageWindow.Content).Children.OfType<ScrollViewer>().Single();
+            var rail = (System.Windows.Controls.Primitives.ScrollBar)viewer.Template.FindName("PART_VerticalScrollBar", viewer);
+            Check(rail.Width == 12 && rail.Template.FindName("Activity", rail) != null, "Orb use has the fading scrollbar.");
             monitor.Items.ApplyInventory(new CaptureClient { Id = "capture-1", CharacterId = "1001", Name = "Character01" },
                 new InventorySnapshot { ClientId = "capture-1", CharacterId = "1001", ServerTime = DateTimeOffset.UtcNow,
                     Complete = true, AmountsComplete = true, Items = [],
@@ -165,9 +171,9 @@ internal static class ThemeChecks
             expected.Insert(0, original[5]);
             move.Invoke(main, [original[5], original[0]]);
             Check(expected.SequenceEqual(usageList.Items.Cast<OrbUseRow>().Select(r => r.CharacterId)) &&
-                expected.SequenceEqual(orbGrid.Items.Cast<OrbRow>().Select(r => r.CharacterId)), "Manual order applies to both lists.");
+                expected.SequenceEqual(orbGrid.Items.Cast<OrbRow>().Select(r => r.CharacterId).Where(original.Contains)), "Manual order applies to both lists.");
             move.Invoke(main, [original[5], original[4]]);
-            Check(original.SequenceEqual(orbGrid.Items.Cast<OrbRow>().Select(r => r.CharacterId)), "Moving down restores order.");
+            Check(original.SequenceEqual(orbGrid.Items.Cast<OrbRow>().Select(r => r.CharacterId).Where(original.Contains)), "Moving down restores order.");
             usageWindow.Close();
             Check(typeof(MainWindow).GetField("orbUsesList",
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(main) is null,
@@ -368,7 +374,7 @@ internal static class ThemeChecks
             });
             renderGround.Invoke(loot, new object[] { true });
             loot.Refresh();
-            Check(drops.SequenceEqual(new uint[]{987,988}),"One alert per entity across observers, instant pickups and grid refreshes.");
+            Check(drops.SequenceEqual(new uint[]{987,100,988}),"One alert per entity across observers, instant pickups and grid refreshes.");
             var fleeting = floorGrid.Items.OfType<GroundRow>().Single(r => r.EntityId == "987");
             Check(fleeting.IsGone && fleeting.Quantity == 2 && fleeting.Character.Contains("other-capture") &&
                 floorGrid.Items.OfType<GroundRow>().Single(r => r.EntityId == "988").IsGone &&
@@ -495,6 +501,7 @@ internal static class ThemeChecks
             loot.Refresh();
             Check(floorGrid.Items.OfType<GroundRow>().Any(row => row.ItemId == 100),
                 "Removing an ignore rule restores items that are still visible on the ground.");
+            Task.Run(CheckBlockedProfileAsync).GetAwaiter().GetResult();
             Task.Run(CheckAuctionFeedAsync).GetAwaiter().GetResult();
             Task.Run(CheckForeignOwnerAsync).GetAwaiter().GetResult();
             Task.Run(CheckTradeCompletionAsync).GetAwaiter().GetResult();
@@ -616,6 +623,23 @@ internal static class ThemeChecks
         System.Windows.Threading.Dispatcher.PushFrame(frame);
         timer.Stop();
         Check(condition(), "The integrated views must connect within five seconds.");
+    }
+
+    private static async Task CheckBlockedProfileAsync()
+    {
+        var handler = new AuctionFeedHandler(stallProfile: true);
+        using var api = new AirgetlamClient(handler);
+        var monitor = new ObservationMonitor(api, new Uri("http://fixture:8318"));
+        var drop = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        monitor.GroundAppeared += (_, _) => drop.TrySetResult();
+        try
+        {
+            monitor.Start();
+            await Task.WhenAll(drop.Task, handler.ProfileStarted.Task).WaitAsync(TimeSpan.FromSeconds(3));
+            Check(handler.InventoryRequests == 1 && monitor.Items.InventoryWarnings.Count != 0,
+                "Appearance reached listener while profile and history were still pending.");
+        }
+        finally { await monitor.StopAsync(); }
     }
 
     private static async Task CheckAuctionFeedAsync()
@@ -836,8 +860,9 @@ internal static class ThemeChecks
     }
 
     private sealed class AuctionFeedHandler(string? control = null, bool restoredComplete = true, string? foreignOwner = null,
-        bool unknown = false, bool trade = false) : HttpMessageHandler
+        bool unknown = false, bool trade = false, bool stallProfile = false) : HttpMessageHandler
     {
+        public TaskCompletionSource ProfileStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int inventoryReads;
         private volatile bool isIdle = unknown;
         public int InventoryRequests => Volatile.Read(ref inventoryReads);
@@ -846,6 +871,11 @@ internal static class ThemeChecks
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             var now = DateTimeOffset.UtcNow;
+            if (stallProfile && request.RequestUri!.AbsolutePath is "/api/v2/players" or "/api/v2/players/123")
+            {
+                if (request.RequestUri.AbsolutePath.EndsWith("/123")) ProfileStarted.TrySetResult();
+                return new TaskCompletionSource<HttpResponseMessage>().Task.WaitAsync(token);
+            }
             bool idle = isIdle;
             int read = request.RequestUri!.AbsolutePath == "/api/v2/inventory" ? Interlocked.Increment(ref inventoryReads) : 0;
             bool complete = !idle && (read <= 1 || restoredComplete);
@@ -880,6 +910,7 @@ internal static class ThemeChecks
                 if (control != null)
                     entries.Add(new ObservationEvent { Version = 2, ClientId = "capture", Kind = control, ObservedAt = now,
                         Error = control == "gap" ? "Core processing queue overflowed." : "" });
+                if (stallProfile) entries.Add(Trade("ItemAppears", new { entity_id="111", info=new { item_id=222 } }));
                 if (!idle && trade)
                 {
                     entries.Add(Trade("TradePartnerInfo", new { entity_id = "123", partner_id = "456" }));

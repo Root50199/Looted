@@ -228,6 +228,9 @@ public sealed record OrbUseRow(string CharacterId, string Character, decimal? Co
 
 public sealed class InventorySnapshot
 {
+    public ulong Session { get; set; }
+    public ulong Sequence { get; set; }
+    public bool Stale { get; set; }
     public int Version { get; set; }
     public string ClientId { get; set; } = "";
     public string CharacterId { get; set; } = "";

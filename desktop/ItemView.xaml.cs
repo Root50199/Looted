@@ -44,13 +44,30 @@ public partial class ItemView : UserControl, IDisposable
         Footnote.Text = gear
             ? "Red: review for discard. Gold: highlighted or useful for inheritance. Ignore hides only this piece."
             : "Observed item types. Ignore/unignore saves immediately.";
-        monitor.Changed += Refresh;
+        monitor.Changed += Schedule;
+        IsVisibleChanged += (_, _) => Schedule();
         Refresh();
+    }
+
+    private bool pending, disposed;
+    private long displayed = -1;
+    private long Revision => gear ? monitor.GearRevision + monitor.Items.GearRevision : monitor.Items.RecentRevision;
+
+    private void Schedule()
+    {
+        if (disposed || pending || !IsVisible || displayed == Revision) return;
+        pending = true;
+        _ = Dispatcher.InvokeAsync(() =>
+        {
+            pending = false;
+            if (!disposed && IsVisible && displayed != Revision) Refresh();
+        }, System.Windows.Threading.DispatcherPriority.Background);
     }
 
     public void Refresh()
     {
         if (updating) return;
+        displayed = Revision;
         List<string> errors = [];
         IReadOnlyList<ItemDisplayRow> rows;
         if (gear && catalog() is { } current)
@@ -110,5 +127,9 @@ public partial class ItemView : UserControl, IDisposable
         }
         Refresh();
     }
-    public void Dispose() => monitor.Changed -= Refresh;
+    public void Dispose()
+    {
+        disposed = true;
+        monitor.Changed -= Schedule;
+    }
 }

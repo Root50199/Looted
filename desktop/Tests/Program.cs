@@ -384,6 +384,27 @@ try
         Slots = ["Body"], HighlightedItemIds = [4001],
         Preferences = new() { ["Body"] = new() { ["equipment:ClothArmorComm"] = new() { [1013] = new() { Importance = 4 } } } }
     };
+    var raced = new ItemTracking();
+    var delayed = ItemEvent(characterA, "ItemNew", "730", 1);
+    delayed.Session = 7;
+    delayed.Sequence = 42;
+    var newer = ItemEvent(characterA, "ItemUpdate", "730", 20).Data.Deserialize<PrivateItem>(SettingsStore.JsonOptions)!;
+    var racedSnapshot = new InventorySnapshot { ClientId = characterA.Id, CharacterId = characterA.CharacterId,
+        Complete = true, Session = 7, Sequence = 43, ServerTime = delayed.ObservedAt.AddSeconds(1), Items = [newer] };
+    raced.ApplyInventory(characterA, racedSnapshot);
+    long orbVersion = raced.OrbRevision;
+    raced.ApplyInventory(characterA, racedSnapshot);
+    raced.ObserveItem(characterA, delayed);
+    raced.ObserveItem(characterA, delayed);
+    Check(raced.OrbRevision == orbVersion, "Gear updates do not invalidate the orb view.");
+    Check(raced.Evaluate(evaluatedSettings, fixtureCatalog, out _).Single().Score == 4,
+        "Delayed acquisition uses newer details exactly once.");
+    raced.ObserveItem(characterB, ItemEvent(characterB, "ItemUpdate", "730", 1));
+    Check(raced.Evaluate(evaluatedSettings, fixtureCatalog, out _).Count == 1, "Older transfer cannot displace current owner.");
+    racedSnapshot.Items.Clear();
+    raced.ApplyInventory(characterA, racedSnapshot);
+    raced.ObserveItem(characterA, delayed);
+    Check(raced.Evaluate(evaluatedSettings, fixtureCatalog, out _).Count == 0, "Absent pickup stays removed.");
     var auctionTracking = new ItemTracking();
     var auctionSettings = new Settings { Slots = evaluatedSettings.Slots, Preferences = evaluatedSettings.Preferences };
     SeedInventory(auctionTracking, characterA);
@@ -645,8 +666,15 @@ try
     bootsSettings.Preferences["Feet"]["shared"][3500707].OnlyScoreAtMaxRank = false;
     windPickup.DungeonLoot = new() { Locked = true };
     SeedBoots(characterA, 10001, mpDonor, hpPickup, windPickup);
+    Check(inheritanceTracking.Evaluate(bootsSettings, bootsCatalog, out _).Any(r => r.IsHighlighted && r.EntityId == "922"),
+        "An exact counterpart can upgrade a locked recipient's own tracked roll.");
+    // Keep the incoming effect distinct for the spare protection cases.
+    bootsCatalog.Effects.Add(new() { Id = 3500708, Name = "Separate effect", FeatureEnabled = true, BaseMaxLevel = 20 });
+    bootsSettings.Preferences["Feet"]["shared"][3500708] = new() { Importance = 1 };
+    mpDonor.Upgrades[1].ReforgeId = 3500708;
+    SeedBoots(characterA, 10001, mpDonor, hpPickup, windPickup);
     Check(inheritanceTracking.Evaluate(bootsSettings, bootsCatalog, out _).Single(r => r.IsHighlighted).EntityId == "921",
-        "A better wrong-gender roll cannot make the best wearable locked pair disposable.");
+        "An unrelated transfer cannot overwrite the best wearable locked roll.");
     var spare = PrivateOf(Boots(characterA, "923", 2400618, (3500707, 15)));
     spare.DungeonLoot = new() { Locked = true };
     SeedBoots(characterA, 10001, mpDonor, hpPickup, windPickup, spare);
@@ -657,6 +685,27 @@ try
     Check(inheritanceTracking.Evaluate(bootsSettings, bootsCatalog, out _).Any(r => r.EntityId == "922" && r.IsHighlighted),
         "A strictly better retained wearable pair frees the weaker one for inheritance.");
 
+    var novaCatalog = new ReforgeCatalog
+    {
+        Equipment = [new() { Code = "ClothArmor", FeatureEnabled = true }],
+        Effects = [new() { Id = 2720101, Name = "Nova Blast", FeatureEnabled = true, BaseMaxLevel = 20 },
+                   new() { Id = 5310303, Name = "Vivace", FeatureEnabled = true, BaseMaxLevel = 20 }]
+    };
+    var novaSettings = new Settings { Slots = ["Body"], Preferences = new() { ["Body"] = new() {
+        ["shared"] = new() { [2720101] = new() { Importance = 5 }, [5310303] = new() { Importance = 5 } } } } };
+    var novaWear = PrivateOf(Boots(characterA, "930", 2201401, (2720101, 15)));
+    var novaDonor = PrivateOf(Boots(characterA, "931", 2201400, (2720101, 19)));
+    novaWear.Info.ReforgeEquipment = novaDonor.Info.ReforgeEquipment = ["ClothArmor"];
+    novaWear.DungeonLoot = novaDonor.DungeonLoot = new() { Locked = true };
+    SeedBoots(characterA, 10001, novaWear, novaDonor);
+    Check(inheritanceTracking.Evaluate(novaSettings, novaCatalog, out _).Any(r => r.EntityId == "930" &&
+        r.IsHighlighted && !r.IsDiscard && r.Profile.Contains("Nova Blast 19/20")), "Nova Blast can upgrade its own wearable chest.");
+    novaWear.Upgrades.Add(new() { Type = 7, ReforgeId = 5310303, ReforgeLevel = 5 });
+    var secondDonor = PrivateOf(Boots(characterA, "932", 2201400, (5310303, 10)));
+    secondDonor.Info.ReforgeEquipment = ["ClothArmor"];
+    SeedBoots(characterA, 10001, novaWear, novaDonor, secondDonor);
+    Check(!inheritanceTracking.Evaluate(novaSettings, novaCatalog, out _).Any(r => r.EntityId == "930" && r.IsHighlighted),
+        "Two separate donors cannot jointly replace one useful chest.");
     var hatCatalog = new ReforgeCatalog
     {
         Equipment = [new() { Code = "Headgear", FeatureEnabled = true }],
